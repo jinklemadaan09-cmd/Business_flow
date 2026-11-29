@@ -25,7 +25,7 @@ var DEFAULT_SETTINGS = [
   ['REQUIRE_COLUMNS', '', 'Optional: more source columns that must be filled before the move (e.g. FS Email ID)'],
   ['MATCH_COLUMNS', 'SC NAME, Client Name (CNGR), Origin Branch, Destination', 'Target columns that identify the same client row (no duplicates; later changes update that row)'],
   ['UPDATE_EXISTING', 'Yes', 'Yes = when the SCOT row changes later, refresh the mapped cells in the FMS row'],
-  ['SEND_MAIL', 'No', 'Yes = mail the FS when a row moves to the FMS. No = hold (rows still move; menu "Send held mails" sends them later)'],
+  ['SEND_MAIL', 'Yes', 'Yes = mail the FS when a row moves to the FMS. No = hold (rows still move; menu "Send held mails" sends them later)'],
   ['MAIL_TO_COLUMN', 'FS Email ID', 'Source column with the FS mail ID (mail goes here)'],
   ['MAIL_CC', '', 'Always CC these mail IDs (comma separated)'],
   ['SC_EMAILS', '', 'Optional SC mail IDs to CC per SC: UNNATI=a@x.com, SONAL=b@x.com'],
