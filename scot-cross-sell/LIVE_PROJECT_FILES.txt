@@ -1,6 +1,4 @@
-Code.gs.js  (9210 chars)
-Code.js  (23095 chars)
+Code.gs.js  (9228 chars)
+Code.js  (23248 chars)
 
-Functions defined in more than one file: 
-  onOpen: Code.gs.js, Code.js
-  esc_: Code.gs.js, Code.js
+Functions defined in more than one file: none
