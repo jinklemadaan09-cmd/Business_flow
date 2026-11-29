@@ -62,6 +62,8 @@ function onOpen() {
     .addItem('Mail ON / OFF', 'toggleMail')
     .addItem('Send held mails', 'sendHeldMails')
     .addToUi();
+  // The visit mail script (Code.gs.gs) in the same project adds its own "FMS Mail" menu here.
+  if (typeof fmsMailMenu_ === 'function') fmsMailMenu_();
 }
 
 function setup() {

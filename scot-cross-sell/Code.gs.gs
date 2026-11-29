@@ -31,7 +31,7 @@ var COLS = {
 };
 var AUTO_ADD = ['status', 'thread', 'reply', 'replyAt'];   // ye columns na hon to ban jaayenge
 
-function onOpen() {
+function fmsMailMenu_() {
   SpreadsheetApp.getUi().createMenu('FMS Mail')
     .addItem('Send pending visit mails', 'sendVisitMails')
     .addItem('Check replies now', 'checkReplies')
@@ -50,7 +50,7 @@ function setupTriggers() {
 
 /* ---------- helpers ---------- */
 function key_(s) { return String(s == null ? '' : s).replace(/[\s _]+/g, ' ').trim().toUpperCase(); }
-function esc_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function fmsEsc_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 function sheet_() {
   var sh = SpreadsheetApp.getActive().getSheetByName(TAB_NAME);
@@ -131,7 +131,7 @@ function mailHtml_(d) {
     ? '<img src="' + LOGO_URL + '" alt="Sugam" style="height:90px;background:#fff;padding:6px">'
     : '<div style="background:#fff;color:#1f2f7a;font:bold 26px Arial;padding:18px 20px">Sugam<div style="font-size:9px;text-align:right">GROUP</div></div>';
   var line = function (k, v) {
-    return v ? '<tr><td style="padding:6px 0;color:#667;width:140px">' + k + '</td><td style="padding:6px 0;color:#223;font-weight:bold">' + esc_(v) + '</td></tr>' : '';
+    return v ? '<tr><td style="padding:6px 0;color:#667;width:140px">' + k + '</td><td style="padding:6px 0;color:#223;font-weight:bold">' + fmsEsc_(v) + '</td></tr>' : '';
   };
   return '' +
   '<div style="background:#e8eef8;padding:30px 0;font-family:Arial,sans-serif">' +
@@ -143,8 +143,8 @@ function mailHtml_(d) {
     '</td><td align="right">' + logo + '</td></tr></table>' +
   '</td></tr>' +
   '<tr><td style="padding:30px 36px;color:#334;font-size:15px;line-height:1.6">' +
-    '<span style="display:inline-block;background:#1f5fc8;color:#fff;font-weight:bold;letter-spacing:2px;padding:8px 20px">VISIT ' + esc_(d.visit) + '</span>' +
-    '<p style="margin-top:22px">Dear ' + esc_(d.person) + ',</p>' +
+    '<span style="display:inline-block;background:#1f5fc8;color:#fff;font-weight:bold;letter-spacing:2px;padding:8px 20px">VISIT ' + fmsEsc_(d.visit) + '</span>' +
+    '<p style="margin-top:22px">Dear ' + fmsEsc_(d.person) + ',</p>' +
     '<p>A customer visit has been aligned for you. Details are below.</p>' +
     '<table style="font-size:14px;margin:10px 0 18px">' +
       line('Customer', d.customer) + line('Visit Date', d.date) + line('Remarks', d.remarks) +
