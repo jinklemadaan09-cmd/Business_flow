@@ -1,8 +1,10 @@
 /**
  * SCOT > Cross Sell FMS sync (bound to the SCOT MeCA Google Sheet).
  *
- * When an SC fills "Visit Align to FS (name)" on any SCOT tab, that client row is appended to the
- * "field team & SC FMS for cross sell" tab (only the mapped columns) and a mail goes to the FS.
+ * When an SC fills "Visit Align to FS (name)" AND "FS Email ID" on any SCOT tab, that client row is appended
+ * to the "field team & SC FMS for cross sell" tab (only the mapped columns) and a mail goes to the FS at once.
+ * "Lead count for data move help" = visit number: 1 = Visit 1, 2 = Visit 2 (a new FMS row per visit).
+ * "Email Sent Status" in the FMS shows Mail sent <time> / Mail id wrong / Mail not sent.
  * Everything is set from FMS_Settings and FMS_Column_Map in a separate admin-only spreadsheet
  * ("Cross Sell FMS - Admin"), so people using the SCOT sheet never see them.
  * Menu: Cross Sell FMS > Setup (run once), Sync now, Open admin settings, Give admin access.
@@ -26,11 +28,17 @@ var DEFAULT_SETTINGS = [
   ['MATCH_COLUMNS', 'SC NAME, Client Name (CNGR), Origin Branch, Destination', 'Target columns that identify the same client row (no duplicates; later changes update that row)'],
   ['UPDATE_EXISTING', 'Yes', 'Yes = when the SCOT row changes later, refresh the mapped cells in the FMS row'],
   ['SEND_MAIL', 'Yes', 'Yes = mail the FS when a row moves to the FMS. No = hold (rows still move; menu "Send held mails" sends them later)'],
-  ['MAIL_TO_COLUMN', 'FS Email ID', 'Source column with the FS mail ID (mail goes here)'],
+  ['MAIL_TO_COLUMN', 'FS Email ID', 'Source column with the FS mail ID (mail goes here). Must be filled before the row moves'],
+  ['LEAD_COLUMN', 'Lead count for data move help', 'Source column with the visit number: 1 = Visit 1, 2 = Visit 2 ... Blank = Visit 1'],
+  ['VISIT_COLUMN', 'Visit No', 'FMS column that holds the visit number (added at the end of the header row if missing)'],
+  ['STATUS_COLUMN', 'Email Sent Status', 'FMS column for Mail sent <time> / Mail id wrong / Mail not sent'],
+  ['SC_MAIL_COLUMN', 'SCOT Email ID', 'FMS column for the SC mail ID (from a SCOT column with this header, else SC_EMAILS, else the person who typed the FS name). FS replies go to this mail ID'],
+  ['REMARKS_COLUMN', 'SC Remarks', 'Source column shown in the mail as "Remarks - purpose of meeting"'],
+  ['LOGO_URL', '', 'Optional public image link of the Sugam logo for the mail header. Blank = text logo'],
   ['MAIL_CC', '', 'Always CC these mail IDs (comma separated)'],
   ['SC_EMAILS', '', 'Optional SC mail IDs to CC per SC: UNNATI=a@x.com, SONAL=b@x.com'],
-  ['MAIL_SUBJECT', 'Cross sell visit aligned: {Client Name (CNGR)} ({SC NAME})', 'Subject. {Column header} is replaced with the value'],
-  ['MAIL_INTRO', 'Hi {FSR Name}, a customer visit has been aligned to you for cross sell. Details below.', 'First line of the mail'],
+  ['MAIL_SUBJECT', 'Visit {Visit No} Aligned: {Client Name (CNGR)} ({SC NAME})', 'Subject. {Column header} is replaced with the value'],
+  ['MAIL_INTRO', 'A customer visit has been aligned to you for a sales meeting. Please refer to the remarks below for the purpose of the meeting.', 'First line of the mail (after "Dear <FS name>,")'],
   ['SYNC_EVERY_MINUTES', '15', 'Background sync for pasted or formula values: 1, 5, 10, 15 or 30. 0 = off'],
   ['ADMIN_EMAILS', '', 'Only these people can edit the FMS_ tabs after "Lock settings to admins"'],
 ];
@@ -62,8 +70,6 @@ function onOpen() {
     .addItem('Mail ON / OFF', 'toggleMail')
     .addItem('Send held mails', 'sendHeldMails')
     .addToUi();
-  // The visit mail script (Code.gs.gs) in the same project adds its own "FMS Mail" menu here.
-  if (typeof fmsMailMenu_ === 'function') fmsMailMenu_();
 }
 
 function setup() {
@@ -72,6 +78,11 @@ function setup() {
   ensureMapTab_(adm);
   ensureLogTab_(adm);
   moveOldAdminTabs_(adm);
+
+  // Earlier default mail texts move to the new mail layout; texts an admin changed are kept.
+  var cur = getSettings_();
+  if (/^Cross sell visit aligned:/.test(cur.MAIL_SUBJECT)) setSetting_('MAIL_SUBJECT', defaultSetting_('MAIL_SUBJECT'));
+  if (/^Hi \{FSR Name\}/.test(cur.MAIL_INTRO)) setSetting_('MAIL_INTRO', defaultSetting_('MAIL_INTRO'));
 
   var me = Session.getEffectiveUser().getEmail();
   var admins = getSettings_().ADMIN_EMAILS;
@@ -148,7 +159,9 @@ function onEditSync(e) {
   if (!e || !e.range) return;
   var sh = e.range.getSheet();
   if (!matchesAny_(sh.getName(), splitList_(getSettings_().SOURCE_TABS))) return;
-  sync_({ mail: true, sheet: sh, fromRow: e.range.getRow(), toRow: e.range.getLastRow() });
+  var user = '';
+  try { user = e.user && e.user.getEmail ? e.user.getEmail() : ''; } catch (err) { /* other domain */ }
+  sync_({ mail: true, sheet: sh, fromRow: e.range.getRow(), toRow: e.range.getLastRow(), user: user });
 }
 
 function timedSync() {
@@ -158,7 +171,8 @@ function timedSync() {
 function installTriggers_() {
   var ss = ss_();
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (['onEditSync', 'timedSync'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+    // sendVisitMails / checkReplies belonged to the old "FMS Mail" script, which is now part of this one.
+    if (['onEditSync', 'timedSync', 'sendVisitMails', 'checkReplies'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('onEditSync').forSpreadsheet(ss).onEdit().create();
   var mins = parseInt(getSettings_().SYNC_EVERY_MINUTES, 10);
@@ -185,11 +199,15 @@ function doSync_(opt) {
 
   var target = findSheet_(ss, cfg.TARGET_TAB);
   if (!target) { res.errors.push('Target tab not found: ' + cfg.TARGET_TAB); return res; }
-  var tgt = readTarget_(target, map);
+  var tgt = readTarget_(target, map, cfg);
 
-  var matchCols = splitList_(cfg.MATCH_COLUMNS).map(norm_).filter(function (h) { return tgt.col[h] != null; });
+  var matchCols = tgt.matchCols;
   var ignore = splitList_(cfg.IGNORE_VALUES).map(norm_);
-  var required = [cfg.TRIGGER_COLUMN].concat(splitList_(cfg.REQUIRE_COLUMNS));
+  // The row moves only when the FS name AND the FS mail ID are filled.
+  var required = [cfg.TRIGGER_COLUMN, cfg.MAIL_TO_COLUMN].concat(splitList_(cfg.REQUIRE_COLUMNS));
+  var visitH = norm_(cfg.VISIT_COLUMN), statusH = norm_(cfg.STATUS_COLUMN), scMailH = norm_(cfg.SC_MAIL_COLUMN);
+  var existedBefore = {};
+  Object.keys(tgt.index).forEach(function (k) { existedBefore[k] = true; });
   var log = readLog_(admin_());
 
   var sources = opt.sheet ? [opt.sheet] : ss.getSheets().filter(function (s) {
@@ -213,10 +231,18 @@ function doSync_(opt) {
       // Target values for this row, by target header.
       var vals = {};
       map.forEach(function (m) { vals[norm_(m.target)] = get(m.source); });
-      if (tgt.col[norm_('SC NAME')] != null && !vals[norm_('SC NAME')]) vals[norm_('SC NAME')] = scFromTab_(src.getName());
+      var sc = get('SC NAME') || scFromTab_(src.getName());
+      if (tgt.col[norm_('SC NAME')] != null && !vals[norm_('SC NAME')]) vals[norm_('SC NAME')] = sc;
+      vals[visitH] = String(visitNo_(get(cfg.LEAD_COLUMN)));
+      var key = rowKey_(vals, matchCols, visitH);
+      if (!key) return;
 
-      var key = matchCols.map(function (h) { return norm_(vals[h] || ''); }).join('|');
-      if (!key.replace(/\|/g, '')) return;
+      // SC mail ID: a SCOT column, else the one already in this FMS row, else SC_EMAILS, else another
+      // FMS row of the same SC, else the person who typed the FS name.
+      var have = tgt.index[key] != null ? tgt.rows[tgt.index[key]] || {} : {};
+      var scMail = get(cfg.SC_MAIL_COLUMN) || get('SC Email') || have[scMailH] || scEmail_(cfg.SC_EMAILS, sc) ||
+        tgt.scMail[norm_(sc)] || (isEmail_(opt.user) ? opt.user : '');
+      if (scMail) { vals[scMailH] = scMail; tgt.scMail[norm_(sc)] = tgt.scMail[norm_(sc)] || scMail; }
 
       var at = tgt.index[key];
       if (at == null) {
@@ -232,26 +258,39 @@ function doSync_(opt) {
       var entry = log[key];
       var mailTo = get(cfg.MAIL_TO_COLUMN);
       if (!entry) {
-        entry = log[key] = { key: key, tab: src.getName(), row: first + i, fs: get(cfg.TRIGGER_COLUMN), added: new Date(), mailed: '', isNew: true };
+        // A row that was already in the FMS before this run but has no log line (moved by older code)
+        // is never mailed again.
+        var old = existedBefore[key] && !opt.forceMail;
+        entry = log[key] = { key: key, tab: src.getName(), row: first + i, fs: get(cfg.TRIGGER_COLUMN), added: new Date(),
+          mailed: old ? 'skipped (already in FMS)' : '', isNew: true };
       }
       entry.dirty = true;
       entry.row = first + i;
       entry.fs = get(cfg.TRIGGER_COLUMN);
       var mailOn = opt.forceMail || /^y/i.test(cfg.SEND_MAIL);
-      if (opt.mail && mailOn && !entry.mailed) {
-        try {
-          if (sendMail_(cfg, map, vals, mailTo, get('SC NAME') || scFromTab_(src.getName()))) {
+      var status = '';
+      if (opt.mail && mailOn && (!entry.mailed || entry.mailed === WRONG_ID)) {
+        if (!splitList_(mailTo).some(isEmail_)) {
+          entry.mailed = WRONG_ID;   // sent once the mail ID is corrected
+          status = 'Mail id wrong';
+        } else {
+          try {
+            sendMail_(cfg, map, vals, mailTo, sc, get(cfg.TRIGGER_COLUMN), get(cfg.REMARKS_COLUMN));
             entry.mailed = new Date();
+            status = 'Mail sent ' + fmtTime_(entry.mailed);
             res.mailed++;
+          } catch (err) {
+            status = 'Mail not sent';
+            res.errors.push('Mail failed for ' + (vals[norm_('Client Name (CNGR)')] || key) + ': ' + err.message);
           }
-        } catch (err) {
-          res.errors.push('Mail failed for ' + (vals[norm_('Client Name (CNGR)')] || key) + ': ' + err.message);
         }
       } else if (!opt.mail && !entry.mailed && entry.isNew) {
         entry.mailed = 'skipped (before setup)';
       } else if (opt.mail && !mailOn && !entry.mailed) {
         entry.mailed = HELD;
+        status = 'Mail not sent';
       }
+      if (status && tgt.col[statusH] != null) target.getRange(at, tgt.col[statusH] + 1).setValue(status);
     });
   });
 
@@ -263,9 +302,12 @@ function doSync_(opt) {
 
 // Header row = the row (in the first 15) holding the most mapped target headers. Merged
 // two-row headers (e.g. SC NAME on the row above) are read from the row above when blank.
-function readTarget_(sh, map) {
+function readTarget_(sh, map, cfg) {
   var top = sh.getRange(1, 1, Math.min(15, Math.max(sh.getLastRow(), 1)), Math.max(sh.getLastColumn(), 1)).getDisplayValues();
-  var wanted = map.map(function (m) { return norm_(m.target); });
+  var extra = [cfg.VISIT_COLUMN, cfg.STATUS_COLUMN, cfg.SC_MAIL_COLUMN];
+  var names = map.map(function (m) { return m.target; }).concat(extra);
+  var wanted = names.map(norm_);
+  var visitH = norm_(cfg.VISIT_COLUMN);
   var best = 0, bestHits = -1;
   top.forEach(function (r, i) {
     var hits = r.filter(function (v) { return wanted.indexOf(norm_(v)) >= 0; }).length;
@@ -282,16 +324,16 @@ function readTarget_(sh, map) {
   wanted.forEach(function (h, i) {
     if (col[h] != null) return;
     var c = sh.getLastColumn();
-    sh.getRange(headerRow, c + 1).setValue(map[i].target).setFontWeight('bold');
+    sh.getRange(headerRow, c + 1).setValue(names[i]).setFontWeight('bold');
     col[h] = c;
   });
 
-  var t = { headerRow: headerRow, col: col, index: {}, rows: {}, nextRow: headerRow + 1 };
+  var matchCols = splitList_(cfg.MATCH_COLUMNS).map(norm_).filter(function (h) { return col[h] != null && h !== visitH; });
+  var t = { headerRow: headerRow, col: col, index: {}, rows: {}, nextRow: headerRow + 1, matchCols: matchCols, scMail: {} };
+  var scMailH = norm_(cfg.SC_MAIL_COLUMN), scH = norm_('SC NAME');
   var last = sh.getLastRow();
   if (last > headerRow) {
     var data = sh.getRange(headerRow + 1, 1, last - headerRow, sh.getLastColumn()).getDisplayValues();
-    var cfg = getSettings_();
-    var matchCols = splitList_(cfg.MATCH_COLUMNS).map(norm_).filter(function (h) { return col[h] != null; });
     data.forEach(function (r, i) {
       var rowNo = headerRow + 1 + i;
       var filled = wanted.some(function (h) { return String(r[col[h]]).trim(); });
@@ -299,8 +341,9 @@ function readTarget_(sh, map) {
       t.nextRow = rowNo + 1;
       var vals = {};
       wanted.forEach(function (h) { vals[h] = String(r[col[h]]).trim(); });
-      var key = matchCols.map(function (h) { return norm_(vals[h] || ''); }).join('|');
-      if (key.replace(/\|/g, '') && t.index[key] == null) { t.index[key] = rowNo; t.rows[rowNo] = vals; }
+      var key = rowKey_(vals, matchCols, visitH);
+      if (key && t.index[key] == null) { t.index[key] = rowNo; t.rows[rowNo] = vals; }
+      if (isEmail_(vals[scMailH]) && vals[scH] && !t.scMail[norm_(vals[scH])]) t.scMail[norm_(vals[scH])] = vals[scMailH];
     });
   }
   return t;
@@ -323,34 +366,56 @@ function writeRow_(sh, t, rowNo, vals, old) {
 
 /* ---------- mail ---------- */
 
-function sendMail_(cfg, map, vals, mailTo, sc) {
+// Same look as the earlier Field Team Appointment mail. Reply goes to the SC. Throws on a send error.
+function sendMail_(cfg, map, vals, mailTo, sc, fsName, remarks) {
   var to = splitList_(mailTo).filter(isEmail_);
   var cc = splitList_(cfg.MAIL_CC).filter(isEmail_);
-  var scMail = scEmail_(cfg.SC_EMAILS, sc);
-  if (scMail) cc.push(scMail);
-  if (!to.length && !cc.length) return false;   // nobody to tell yet; retried when a mail ID is added
-  if (!to.length) { to = cc; cc = []; }
-
+  var scMail = vals[norm_(cfg.SC_MAIL_COLUMN)] || '';
+  var v = function (h) { return vals[norm_(h)] || ''; };
   var fill = function (s) {
     return String(s || '').replace(/\{([^}]+)\}/g, function (_, h) { return vals[norm_(h)] || ''; });
   };
-  var rows = map.map(function (m) {
-    return '<tr><td style="padding:4px 10px;border:1px solid #ddd;background:#f6f6f6"><b>' + esc_(m.target) +
-      '</b></td><td style="padding:4px 10px;border:1px solid #ddd">' + esc_(vals[norm_(m.target)] || '') + '</td></tr>';
+  var client = v('Client Name (CNGR)');
+  var skip = [norm_('Client Name (CNGR)'), norm_('FSR Name'), norm_('FSR (email)'), norm_(cfg.SC_MAIL_COLUMN), norm_(cfg.VISIT_COLUMN), norm_(cfg.STATUS_COLUMN)];
+  var rows = map.filter(function (m) { return skip.indexOf(norm_(m.target)) < 0; }).map(function (m) {
+    return '<tr><td style="padding:9px 14px;border-bottom:1px solid #dfe6f2;color:#5b6b82;font-size:12px;width:40%">' + esc_(m.target) +
+      '</td><td style="padding:9px 14px;border-bottom:1px solid #dfe6f2;color:#13254a;font-weight:700;font-size:13px">' + esc_(v(m.target)) + '</td></tr>';
   }).join('');
-  var link = ss_().getUrl();
-  var html = '<p>' + esc_(fill(cfg.MAIL_INTRO)) + '</p>' +
-    '<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">' + rows + '</table>' +
-    '<p><a href="' + link + '">Open the Cross Sell FMS sheet</a></p>';
+  var logo = cfg.LOGO_URL
+    ? '<img src="' + esc_(cfg.LOGO_URL) + '" alt="Sugam" style="height:44px;background:#fff;padding:4px;border-radius:3px">'
+    : '<span style="display:inline-block;background:#fff;color:#c8102e;font-weight:800;font-size:18px;padding:8px 12px;border-radius:3px">Sugam</span>';
+  var label = function (t) { return '<div style="font-size:11px;letter-spacing:1.5px;color:#0b2a6b;font-weight:700;margin:22px 0 8px">' + t + '</div>'; };
+  var html =
+    '<div style="background:#e8eef8;padding:20px 0;font-family:Arial,Helvetica,sans-serif">' +
+    '<div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #dfe6f2">' +
+    '<table width="100%" cellpadding="0" cellspacing="0" style="background:#0b2a6b;border-bottom:4px solid #1f5fc6"><tr>' +
+    '<td style="padding:18px 22px;color:#fff"><div style="font-size:10px;letter-spacing:2px;opacity:.8">FIELD TEAM APPOINTMENT</div>' +
+    '<div style="font-size:20px;font-weight:700;margin-top:4px">Customer Visit Aligned</div></td>' +
+    '<td style="padding:12px 22px;text-align:right">' + logo + '</td></tr></table>' +
+    '<div style="padding:22px 28px;color:#2b3a55;font-size:14px;line-height:1.6">' +
+    '<span style="display:inline-block;background:#1f5fc6;color:#fff;font-weight:700;letter-spacing:2px;padding:7px 18px;font-size:13px">VISIT ' + esc_(v(cfg.VISIT_COLUMN) || '1') + '</span>' +
+    '<p style="margin:18px 0 6px">Dear ' + esc_(fsName || v('FSR Name')) + ',</p>' +
+    '<p style="margin:0 0 18px">' + esc_(fill(cfg.MAIL_INTRO)) + '</p>' +
+    '<div style="background:#e8eef8;border-left:5px solid #1f5fc6;padding:16px 22px">' +
+    '<div style="font-size:11px;letter-spacing:1.5px;color:#5b6b82">CLIENT NAME (CNGR)</div>' +
+    '<div style="font-size:20px;font-weight:800;color:#0b2a6b;margin-top:4px">' + esc_(client) + '</div></div>' +
+    label('CUSTOMER DETAILS') +
+    '<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #dfe6f2;background:#f5f8fd;border-collapse:collapse">' + rows + '</table>' +
+    (remarks ? label('REMARKS - PURPOSE OF MEETING') +
+      '<div style="border:1px solid #dfe6f2;padding:14px 16px;font-size:13px;white-space:pre-wrap">' + esc_(remarks) + '</div>' : '') +
+    '<div style="border-top:1px solid #dfe6f2;margin-top:22px;padding-top:14px">' +
+    '<div style="font-size:11px;letter-spacing:1.5px;color:#5b6b82">ALIGNED BY (SC)</div>' +
+    '<div style="font-weight:700;color:#13254a">' + esc_(sc) + '</div>' +
+    (scMail ? '<div><a href="mailto:' + esc_(scMail) + '" style="color:#1f5fc6">' + esc_(scMail) + '</a></div>' : '') + '</div>' +
+    (scMail ? '<div style="background:#e8eef8;border:1px solid #dfe6f2;padding:12px 16px;margin-top:18px;font-size:13px">' +
+      'Please <b>reply to this mail</b> with the visit update. Your reply goes directly to ' +
+      '<a href="mailto:' + esc_(scMail) + '" style="color:#1f5fc6">' + esc_(scMail) + '</a>.</div>' : '') +
+    '</div></div></div>';
 
-  MailApp.sendEmail({
-    to: to.join(','),
-    cc: cc.join(','),
-    subject: fill(cfg.MAIL_SUBJECT),
-    htmlBody: html,
-    name: 'Sugam Cross Sell FMS',
-  });
-  return true;
+  var msg = { to: to.join(','), subject: fill(cfg.MAIL_SUBJECT), htmlBody: html, name: 'Sugam Group - SCOT Team' };
+  if (cc.length) msg.cc = cc.join(',');
+  if (isEmail_(scMail)) msg.replyTo = scMail;
+  MailApp.sendEmail(msg);
 }
 
 function scEmail_(list, sc) {
@@ -406,6 +471,10 @@ function getSettings_() {
     });
   }
   return cfg;
+}
+
+function defaultSetting_(key) {
+  return DEFAULT_SETTINGS.filter(function (d) { return d[0] === key; })[0][1];
 }
 
 function setSetting_(key, value) {
@@ -547,6 +616,28 @@ function isEmail_(s) {
 
 function esc_(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+var WRONG_ID = 'mail id wrong';
+
+// "1", "Lead 2", "2nd" -> 2. Blank or no number = Visit 1.
+function visitNo_(v) {
+  var m = String(v || '').match(/\d+/);
+  var n = m ? parseInt(m[0], 10) : 1;
+  return n > 0 ? n : 1;
+}
+
+// Same client + lane + visit = one FMS row. Visit 1 keeps the key earlier versions used, so their
+// rows and log lines are still found.
+function rowKey_(vals, matchCols, visitH) {
+  var base = matchCols.map(function (h) { return norm_(vals[h] || ''); }).join('|');
+  if (!base.replace(/\|/g, '')) return '';
+  var n = visitNo_(vals[visitH]);
+  return n > 1 ? base + '|visit' + n : base;
+}
+
+function fmtTime_(d) {
+  return Utilities.formatDate(d, Session.getScriptTimeZone() || 'Asia/Kolkata', 'dd-MM-yyyy HH:mm');
 }
 
 function summary_(res) {

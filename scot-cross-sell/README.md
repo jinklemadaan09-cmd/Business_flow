@@ -17,6 +17,17 @@ Mail starts **ON**: the FS gets the mail the moment the name is entered. Admin m
 - Runs on every edit, plus a background sync every 15 minutes for pasted or formula values.
 - A new `SCOT - <name>` tab is picked up automatically.
 
+## Lead count = visit number
+- The row moves only when **FS name** ("Visit Align to FS") **and** **FS Email ID** are both filled.
+- **Lead count for data move help**: 1 = Visit 1, 2 = Visit 2, and so on (blank = Visit 1). Every visit is its
+  own FMS row (column **Visit No**), so writing 2 later adds a new row and Visit 1 stays as it is.
+- The FS mail looks like the earlier Field Team Appointment mail: VISIT N badge, client box, customer details,
+  SC Remarks as the purpose of the meeting, Aligned by (SC). **Reply goes to the SC** (column **SCOT Email ID**).
+- **Email Sent Status** in the FMS: `Mail sent <date time>`, `Mail id wrong` (sent as soon as the mail ID is corrected),
+  `Mail not sent` (mail OFF or a send error).
+- Rows that were already in the FMS before this version are never mailed again.
+- One code file only: the old "FMS Mail" script is part of this one now; its triggers are removed by **Setup**.
+
 ## Admin (everything is changeable without code, and hidden from everyone else)
 Setup creates a separate spreadsheet **"Cross Sell FMS - Admin"** in the Drive of the person who runs it.
 Only the mail IDs in `ADMIN_EMAILS` can open it, so SCs and other users of the SCOT sheet never see these tabs.

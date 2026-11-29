@@ -35,6 +35,8 @@ env:
   # Only if this project is published as a web app: Deploy > Manage deployments > Deployment ID
   DEPLOYMENT_ID: ""
   DIR: scot-cross-sell
+  # Live files to delete on push (one project, one code file)
+  REMOVE_LIVE: "Code.gs.js"
   MODE: ${{ github.event.inputs.mode || 'push' }}
 
 jobs:
@@ -73,6 +75,14 @@ jobs:
             [ -f "$f" ] || continue
             b=$(basename "$f"); case "$b" in *.js) b="${b%.js}.gs";; esac
             cp "$f" "$DIR/$b"; echo "$b"
+          done
+
+      - name: Push - remove old live files that are now part of Code.gs
+        if: env.MODE == 'push'
+        run: |
+          # "Code.gs" in the editor = the old FMS Mail script, merged into Code.gs (editor name "Code").
+          for f in $REMOVE_LIVE; do
+            if [ -f "$RUNNER_TEMP/live/$f" ]; then rm -f "$RUNNER_TEMP/live/$f"; echo "removed $f"; fi
           done
 
       - name: Push - put the repo code into the live files (same names, nothing else removed)
