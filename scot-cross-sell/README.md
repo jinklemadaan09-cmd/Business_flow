@@ -25,7 +25,9 @@ Mail starts **ON**: the FS gets the mail the moment the name is entered. Admin m
   SC Remarks as the purpose of the meeting, Aligned by (SC). **Reply goes to the SC** (column **SCOT Email ID**).
 - **Email Sent Status** in the FMS: `Mail sent <date time>`, `Mail id wrong` (sent as soon as the mail ID is corrected),
   `Mail not sent` (mail OFF or a send error).
-- Rows that were already in the FMS before this version are never mailed again.
+- Rows that were already in the FMS before this version are not mailed by the background sync. Typing 1 / 2 in the
+  lead column of any row (old ones too) sends the mail at once.
+- FS name or FS Email ID changed later: the FMS row gets the new FS and the new FS gets the mail.
 - One code file only: the old "FMS Mail" script is part of this one now; its triggers are removed by **Setup**.
 
 ## Admin (everything is changeable without code, and hidden from everyone else)

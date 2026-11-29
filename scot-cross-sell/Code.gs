@@ -161,7 +161,8 @@ function onEditSync(e) {
   if (!matchesAny_(sh.getName(), splitList_(getSettings_().SOURCE_TABS))) return;
   var user = '';
   try { user = e.user && e.user.getEmail ? e.user.getEmail() : ''; } catch (err) { /* other domain */ }
-  sync_({ mail: true, sheet: sh, fromRow: e.range.getRow(), toRow: e.range.getLastRow(), user: user });
+  sync_({ mail: true, sheet: sh, fromRow: e.range.getRow(), toRow: e.range.getLastRow(), user: user,
+    fromCol: e.range.getColumn(), toCol: e.range.getLastColumn() });
 }
 
 function timedSync() {
@@ -222,6 +223,10 @@ function doSync_(opt) {
     if (last < first) return;
     var width = src.getLastColumn();
     var rows = src.getRange(first, 1, last - first + 1, width).getDisplayValues();
+    // Typing a number in the lead column is a request to mail, also on rows moved earlier.
+    var leadKey = findKey_(head.col, cfg.LEAD_COLUMN);
+    var leadCol = leadKey == null ? -1 : head.col[leadKey] + 1;
+    var leadTouched = opt.fromCol != null && leadCol >= opt.fromCol && leadCol <= opt.toCol;
 
     rows.forEach(function (row, i) {
       var get = function (h) { var k = findKey_(head.col, h); return k == null ? '' : String(row[head.col[k]]).trim(); };
@@ -260,16 +265,21 @@ function doSync_(opt) {
       if (!entry) {
         // A row that was already in the FMS before this run but has no log line (moved by older code)
         // is never mailed again.
-        var old = existedBefore[key] && !opt.forceMail;
+        var old = existedBefore[key] && !opt.forceMail && !leadTouched;
         entry = log[key] = { key: key, tab: src.getName(), row: first + i, fs: get(cfg.TRIGGER_COLUMN), added: new Date(),
           mailed: old ? 'skipped (already in FMS)' : '', isNew: true };
       }
       entry.dirty = true;
       entry.row = first + i;
-      entry.fs = get(cfg.TRIGGER_COLUMN);
+      // FS name or mail ID changed after the mail went: the new FS gets the mail.
+      var fsTag = get(cfg.TRIGGER_COLUMN) + ' <' + mailTo + '>';
+      var fsChanged = /</.test(String(entry.fs)) && String(entry.fs) !== fsTag;
+      entry.fs = fsTag;
+      var sent = entry.mailed instanceof Date;
+      var due = !entry.mailed || entry.mailed === WRONG_ID || fsChanged || (leadTouched && !sent);
       var mailOn = opt.forceMail || /^y/i.test(cfg.SEND_MAIL);
       var status = '';
-      if (opt.mail && mailOn && (!entry.mailed || entry.mailed === WRONG_ID)) {
+      if (opt.mail && mailOn && due) {
         if (!splitList_(mailTo).some(isEmail_)) {
           entry.mailed = WRONG_ID;   // sent once the mail ID is corrected
           status = 'Mail id wrong';
