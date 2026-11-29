@@ -1,4 +1,3 @@
-Code.gs.js  (9228 chars)
-Code.js  (23249 chars)
+Code.js  (30593 chars)
 
 Functions defined in more than one file: none
