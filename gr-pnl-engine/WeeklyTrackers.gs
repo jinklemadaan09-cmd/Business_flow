@@ -81,9 +81,7 @@ function weeklyTrackersOn() {
   WT_ensureUdTrigger_();
   ScriptApp.newTrigger('weeklyTrackersScheduled').timeBased().atHour(WT_.HOUR).nearMinute(0).everyDays(1)
     .inTimezone(WT_.TZ).create();
-  removeTriggers_('lostReactivatedScheduled');   // Lost customers reactivated sheet, its own run (LostReactivated.gs)
-  ScriptApp.newTrigger('lostReactivatedScheduled').timeBased().atHour(LR_.HOUR).nearMinute(30).everyDays(1)
-    .inTimezone(WT_.TZ).create();
+  removeTriggers_('lostReactivatedScheduled');   // Lost customers reactivated now refreshes inside WT_run_
   return weeklyTrackersUpdate();
 }
 
@@ -120,15 +118,23 @@ function WT_run_() {
     if (!hasMaster_(state)) return 'No master data yet.';
     var parts = (state.masterParts || []).slice();
     try { WT_ensureUdTrigger_(); } catch (e) { /* filters on Upscaling and Downscaling then need Refresh now */ }
-    var model = WT_build_(state.headers, function (each) {
-      parts.forEach(function (id) { readJsonFile_(id).rows.forEach(each); });
-    }, WT_extraHistory_(state));
+    // read the master once; the weekly trackers and Lost customers reactivated both use it
+    var all = [];
+    parts.forEach(function (id) { readJsonFile_(id).rows.forEach(function (r) { all.push(r); }); });
+    var eachAll = function (each) { all.forEach(each); };
+    var extra = WT_extraHistory_(state);
+    var model = WT_build_(state.headers, eachAll, extra);
     if (!model.cur) return 'No dated rows in the master data.';
     var notes = [];
     Object.keys(WT_.SHEETS).forEach(function (k) {
       try { WT_render_(k, model); notes.push(WT_.SHEETS[k].title + ': updated'); }
       catch (err) { notes.push(WT_.SHEETS[k].title + ': FAILED (' + err.message + ')'); }
     });
+    try {   // Lost customers reactivated (LostReactivated.gs)
+      var lr = LR_build_(state.headers, eachAll, extra, LR_historyRows_());
+      if (lr.months.length) { LR_render_(lr); notes.push(LR_.title + ': updated'); }
+      else notes.push(LR_.title + ': not enough history yet');
+    } catch (err) { notes.push(LR_.title + ': FAILED (' + err.message + ')'); }
     return 'Data up to ' + WT_dmy_(model.lastDay) + '. ' + notes.join(' · ');
   } finally {
     props.deleteProperty('WT_RUNNING');

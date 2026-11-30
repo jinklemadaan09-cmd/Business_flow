@@ -24,8 +24,8 @@
  *      Consignor, Booking zone, Branch, Company, Month (yyyy-mm), Last date (yyyy-mm-dd), Total freight Rs.
  *   A history month is used only when the master / archive has no rows for that month.
  *
- * Refresh: with the other GR Reports (daily 9 AM trigger, "GR Reports > Refresh now"), or on its own from
- * "GR Reports > Refresh Lost customers reactivated".
+ * Refresh: with the other GR Reports (daily 9 AM trigger and "GR Reports > Refresh now", inside WT_run_),
+ * or on its own from "GR Reports > Refresh Lost customers reactivated".
  */
 
 var LR_ = {
