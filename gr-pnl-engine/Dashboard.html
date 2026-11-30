@@ -20710,5 +20710,352 @@ window.ProSlicers={ menu(anchor, blk){ if(!isOn()||!blk) return; if(blk.classLis
 })();
 </script>
 
+<style id="ftlGpThresholdCss">#ftlThrYieldPanel .ftl-thr-kpis,#ftlThrMomPanel .ftl-thr-kpis{grid-template-columns:repeat(5,minmax(0,1fr));}@media(max-width:1050px){#ftlThrYieldPanel .ftl-thr-kpis,#ftlThrMomPanel .ftl-thr-kpis{grid-template-columns:repeat(3,minmax(0,1fr));}}@media(max-width:760px){#ftlThrYieldPanel .ftl-thr-kpis,#ftlThrMomPanel .ftl-thr-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}</style>
+<script id="ftlGpThresholdJs">
+/* =====================================================================
+   FTL GRs BELOW GP% THRESHOLD (Yield Analysis + MoM Performance)
+   - One GR is "below" when its own GP% = (Total Freight − Net Costing) ÷ Total Freight × 100
+     is strictly under the threshold of its Destination Country (DESTCOUNTRY):
+     INDIA = Domestic 10%, NEPAL 18%, BANGLADESH 24%, BHUTAN 28% (editable in
+     Metric Definitions → Calculation Controls, saved in this browser).
+   - A GR with Total Freight 0 counts as GP% 0 (so it is below).
+   - Only FTL GRs are counted, whatever else the Load Type slicer shows.
+   - GP gap = GP the below GRs needed to reach their threshold: threshold × Total Freight − GP.
+   - Same hierarchy as the Yield Analysis table: + drill or Hierarchy Levels picked together.
+   ===================================================================== */
+(function(){
+'use strict';
+const COUNTRIES=[
+  {code:'INDIA',     label:'Domestic',   key:'ftlGpThrIndia',      def:10},
+  {code:'NEPAL',     label:'Nepal',      key:'ftlGpThrNepal',      def:18},
+  {code:'BANGLADESH',label:'Bangladesh', key:'ftlGpThrBangladesh', def:24},
+  {code:'BHUTAN',    label:'Bhutan',     key:'ftlGpThrBhutan',     def:28}
+];
+const LS_KEY='grpnl_ftl_gp_thr_v1';
+const SEP='␟';
+const esc=s=>(typeof escapeHtml==='function')?escapeHtml(s):String(s==null?'':s);
+
+/* ---------- thresholds: App.settings + Calculation Controls ---------- */
+(function initThresholds(){
+  let saved={}; try{ saved=JSON.parse(localStorage.getItem(LS_KEY)||'{}')||{}; }catch(e){}
+  COUNTRIES.forEach(c=>{ const v=Number(saved[c.key]); App.settings[c.key]=(isFinite(v)&&saved[c.key]!=null&&saved[c.key]!=='')?v:c.def; });
+  if(typeof SETTINGS_META!=='undefined' && !SETTINGS_META.some(m=>m[0]==='ftlGpThrIndia')){
+    COUNTRIES.forEach(c=>SETTINGS_META.push([c.key,'FTL GP% threshold — '+(c.code==='INDIA'?'Domestic (India)':c.label)+' (%)','number',0.5,
+      'Yield Analysis / MoM Performance → "FTL GRs below GP% threshold": an FTL GR to Destination Country '+c.code+' whose own GP% is under this value is counted. Default '+c.def+'%. Saved in this browser.']));
+  }
+  if(typeof METRIC_DEFS!=='undefined' && Array.isArray(METRIC_DEFS) && !METRIC_DEFS.some(m=>m[0]==='FTL GRs below GP% threshold')){
+    METRIC_DEFS.push(['FTL GRs below GP% threshold','Count of FTL GRs where (Total Freight − Net Costing) ÷ Total Freight × 100 < threshold of the GR\'s Destination Country',
+      'Yield Analysis and MoM Performance → FTL GP% threshold table. Thresholds (Calculation Controls): Domestic (INDIA) 10%, Nepal 18%, Bangladesh 24%, Bhutan 28%. GP% is worked out per GR; a GR with Total Freight 0 counts as 0% GP. GRs whose Destination Country is blank / other are not counted. GP gap = threshold × Total Freight − GP of the below GRs.',
+      'FTL GRs under threshold','FTL GRs','#']);
+  }
+  const btn=document.getElementById('btnApplySettings');
+  if(btn) btn.addEventListener('click',()=>{
+    const o={}; COUNTRIES.forEach(c=>{ let v=Number(App.settings[c.key]); if(!isFinite(v)||v<0) v=0; App.settings[c.key]=v; o[c.key]=v; });
+    try{ localStorage.setItem(LS_KEY,JSON.stringify(o)); }catch(e){}
+    try{ render(); }catch(e){ console.warn('ftlThr',e); }
+  });
+})();
+function thrOf(code){ const c=COUNTRIES.find(x=>x.code===code); return c?Number(App.settings[c.key]):null; }
+
+/* ---------- per-GR evaluation (cached on the row per threshold set) ---------- */
+function thrSig(){ return COUNTRIES.map(c=>App.settings[c.key]).join('|'); }
+function evalRow(r, sig){
+  if(r._ftlSig===sig) return;
+  const code=String(r.destcountry||'').toUpperCase(), thr=thrOf(code);
+  const total=Number(r.total)||0, gp=total-(Number(r.totalexpense)||0);
+  const gpp=Math.abs(total)>1e-9?gp/total*100:0;
+  r._ftlSig=sig; r._ftlC=thr==null?null:code; r._ftlGpp=gpp;
+  r._ftlBelow=thr!=null && Math.round(gpp*1e6)/1e6<thr;   /* rounded so an exact 10.000% is not counted as below */
+  r._ftlGap=r._ftlBelow?Math.max(0,thr/100*total-gp):0;
+}
+function isFtl(r){ return String(r.loadtype||'').toUpperCase()==='FTL'; }
+function newAgg(){ const a={n:0,b:0,gap:0,total:0,gp:0,other:0,c:{}}; COUNTRIES.forEach(c=>a.c[c.code]={n:0,b:0,gap:0}); return a; }
+function aggRows(rows){
+  const a=newAgg();
+  for(const r of rows){
+    a.total+=Number(r.total)||0; a.gp+=(Number(r.total)||0)-(Number(r.totalexpense)||0);
+    if(!r._ftlC){ a.other++; continue; }
+    const x=a.c[r._ftlC]; x.n++; a.n++;
+    if(r._ftlBelow){ x.b++; a.b++; x.gap+=r._ftlGap; a.gap+=r._ftlGap; }
+  }
+  return a;
+}
+const pctOf=(b,n)=>n?b/n*100:0;
+const fCount=v=>Math.round(v||0).toLocaleString('en-IN');
+const fLacs=v=>'₹'+((v||0)/100000).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fPct=v=>(Number(v)||0).toFixed(1)+'%';
+const fPts=v=>(v>0?'+':'')+(Number(v)||0).toFixed(1)+' pts';
+const fSigned=v=>(v>0?'+':'')+fCount(v);
+const dCls=v=>Math.abs(v)<1e-9?'':(v<0?'mom-delta-fav':'mom-delta-adv');   /* fewer below = favourable */
+const thrTxt=code=>'&lt; '+(+thrOf(code)).toLocaleString('en-IN',{maximumFractionDigits:2})+'%';
+
+/* ---------- state ---------- */
+App.ftlThr=App.ftlThr||{ y:{expand:new Set(),levels:[],show:'ALL',page:1}, m:{expand:new Set(),levels:[],show:'ALL',page:1} };
+const PAGE=60;
+
+/* ---------- rows ---------- */
+function yieldFtlRows(){ const sig=thrSig(); const rows=(getFilteredRows()||[]).filter(isFtl); rows.forEach(r=>evalRow(r,sig)); return rows; }
+function momFtlRows(){
+  const sig=thrSig(), f=Object.assign({},App.filters,{globalMonth:''});
+  const cap=(typeof momCompareCap==='function')?momCompareCap(App.baseMonth,App.compMonth):31;
+  const rows=filterRowsCached(f).filter(r=>isFtl(r)&&(r.monthKey===App.baseMonth||r.monthKey===App.compMonth)&&(!r.grdt||!r.grdt.getDate||r.grdt.getDate()<=cap));
+  rows.forEach(r=>evalRow(r,sig)); return rows;
+}
+function hierDefs(){ return (window.V12_HIER||YIELD_HIER); }
+
+/* ---------- tree (same levels / order as the Yield Analysis table) ---------- */
+function buildItems(rows, st, belowOf){
+  const H=hierDefs();
+  if(st.levels.length){
+    const groups=yieldBuildSelectedLevelRows(rows, st.levels);
+    const items=groups.map(g=>({vals:g.vals,rows:g.rows,level:g.vals.length-1,leaf:true}));
+    items.sort((a,b)=>belowOf(b.rows)-belowOf(a.rows)||a.vals.join(' ').localeCompare(b.vals.join(' ')));
+    return {levels:st.levels.slice(),items};
+  }
+  const out=[]; let depth=0;
+  (function walk(sub,level,path){
+    const field=H[level][0];
+    const groups=[...yieldGroup(sub,field).entries()].map(([k,g])=>({k,g,b:belowOf(g)}));
+    groups.sort((a,b)=>b.b-a.b||String(a.k).localeCompare(String(b.k)));
+    for(const {k,g} of groups){
+      const p=path.concat(k), key=p.join(SEP), leaf=level===H.length-1;
+      depth=Math.max(depth,level);
+      const open=!leaf&&st.expand.has(key);
+      out.push({path:p,key,rows:g,level,leaf,open});
+      if(open) walk(g,level+1,p);
+    }
+  })(rows,0,[]);
+  const levels=H.slice(0,depth+1).map(h=>h[0]);
+  out.forEach(it=>{ it.vals=levels.map((f,i)=>i<=it.level?it.path[i]:'—'); });
+  return {levels,items:out};
+}
+function hierHeadHtml(levels,rowspan){ const H=hierDefs(); return levels.map(f=>`<th class="hier"${rowspan?` rowspan="${rowspan}"`:''}>${esc((H.find(h=>h[0]===f)||[f,f])[1])}</th>`).join(''); }
+function hierCellsHtml(it,mode,attr){
+  return it.vals.map((v,i)=>{
+    let btn='';
+    if(mode==='drill'&&i===it.level&&!it.leaf) btn=`<button class="yield-treebtn" ${attr}="${esc(it.key)}">${it.open?'−':'+'}</button>`;
+    const sub=(mode==='drill'&&it.open&&i===it.level)?'<span class="subtotal-badge">SUBTOTAL</span>':'';
+    return `<td class="hier">${btn}${esc(v)}${sub}</td>`;
+  }).join('');
+}
+function filtersOf(levels,vals){ const f={}; levels.forEach((x,i)=>{ if(vals[i]!=null&&vals[i]!=='—') f[x]=vals[i]; }); return f; }
+
+/* ---------- shared UI pieces ---------- */
+function hierSelectorHtml(id){
+  return `<div class="yield-hier-select" id="${id}Sel"><button type="button" class="yield-hier-btn" id="${id}Btn">Hierarchy Levels: + Drill <span>▾</span></button>
+    <div class="yield-hier-panel" id="${id}Panel"><div class="yield-hier-help">Same levels as the Yield Analysis table. Select one or more levels to show them as columns together. Clear selection to return to <b>+</b> drill.</div>
+    <div id="${id}Opts"></div><div class="yield-hier-actions"><button type="button" data-all>Select all</button><button type="button" data-clear>Clear / + Drill</button></div></div></div>`;
+}
+function wireHierSelector(id, st, rerender){
+  const btn=document.getElementById(id+'Btn'), panel=document.getElementById(id+'Panel'), opts=document.getElementById(id+'Opts');
+  if(!btn||!panel||!opts) return;
+  const H=hierDefs(), sel=new Set(st.levels);
+  btn.innerHTML=(st.levels.length?`Hierarchy Levels: ${st.levels.length} selected`:'Hierarchy Levels: + Drill')+' <span>▾</span>';
+  btn.classList.toggle('active',st.levels.length>0);
+  opts.innerHTML=H.map(([f,l])=>`<label class="yield-hier-option"><input type="checkbox" value="${f}" ${sel.has(f)?'checked':''}> <span>${esc(l)}</span></label>`).join('');
+  if(!btn._ftlWired){
+    btn._ftlWired=1;
+    btn.onclick=e=>{ e.stopPropagation(); panel.classList.toggle('open'); };
+    panel.onclick=e=>e.stopPropagation();
+    document.addEventListener('click',()=>panel.classList.remove('open'));
+    panel.querySelector('[data-all]').onclick=()=>{ st.levels=hierDefs().map(h=>h[0]); st.page=1; rerender(); };
+    panel.querySelector('[data-clear]').onclick=()=>{ st.levels=[]; st.page=1; rerender(); };
+  }
+  opts.querySelectorAll('input').forEach(cb=>cb.onchange=()=>{
+    const s=new Set(st.levels); cb.checked?s.add(cb.value):s.delete(cb.value);
+    st.levels=hierDefs().map(h=>h[0]).filter(f=>s.has(f)); st.page=1; rerender();
+  });
+}
+function pagerHtml(st,total,attr){
+  const pages=Math.max(1,Math.ceil(total/PAGE)); if(st.page>pages) st.page=pages;
+  if(pages<=1) return '';
+  return `<div class="pager" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:6px;font-size:12px;"><button class="btn btn-sm btn-outline" ${attr}="-1" ${st.page<=1?'disabled':''}>‹ Prev</button><span>Page ${st.page} of ${pages} · ${fCount(total)} rows</span><button class="btn btn-sm btn-outline" ${attr}="1" ${st.page>=pages?'disabled':''}>Next ›</button></div>`;
+}
+function noteHtml(rows, loadtypeOk){
+  const msgs=[];
+  if(!loadtypeOk) msgs.push('FTL is not selected in the Load Type slicer, so there are no FTL GRs to count. Switch FTL on.');
+  const other=rows.filter(r=>!r._ftlC).length;
+  if(rows.length && other===rows.length) msgs.push('No FTL GR here has a Destination Country of INDIA / NEPAL / BANGLADESH / BHUTAN. If the master has no DESTCOUNTRY column yet, add it in COLUMN_CONFIG (Final_Include = YES) from the DSR.');
+  else if(other) msgs.push(`${fCount(other)} FTL GR${other>1?'s have':' has'} a blank / other Destination Country and ${other>1?'are':'is'} not counted.`);
+  return msgs.length?`<div class="panel-sub" style="background:var(--amber-bg,#fdf3e0);color:#6b4a06;border-radius:6px;padding:7px 10px;margin:8px 0 0;">${msgs.map(esc).join('<br>')}</div>`:'';
+}
+function card(title, valueHtml, sub, foot, cat){
+  const c=(typeof KPI_CARD_CATS!=='undefined'&&KPI_CARD_CATS[cat])||{border:'#c0392b',text:'var(--red)'};
+  return `<div class="kpi-card ftl-thr-card" style="border-left:3px solid ${c.border};"><h3 title="${esc(title)}">${title}</h3>
+    <div class="kpi-delta-line" style="color:${c.text};font-size:20px;font-weight:800;">${valueHtml}</div>
+    <div class="kpi-foot" style="color:var(--text);">${sub}</div>${foot?`<div class="kpi-foot">${foot}</div>`:''}</div>`;
+}
+
+/* ---------- export (Excel): table + below-threshold GR list ---------- */
+function exportExcel(kind){
+  if(typeof XLSX==='undefined'){ alert('Excel library not loaded yet.'); return; }
+  const st=App.ftlThr[kind]; const H=hierDefs();
+  const rows=kind==='y'?yieldFtlRows():momFtlRows();
+  const wb=XLSX.utils.book_new();
+  const d=buildItems(rows, st, g=>g.filter(r=>r._ftlBelow).length);
+  const lvlNames=d.levels.map(f=>(H.find(h=>h[0]===f)||[f,f])[1]);
+  const aoa=[];
+  if(kind==='y'){
+    aoa.push([...lvlNames,...COUNTRIES.flatMap(c=>[`${c.label} below (<${thrOf(c.code)}%)`,`${c.label} FTL GRs`]),'Below threshold GRs','FTL GRs','% below','Total Freight (Lacs)','GP%','GP gap to threshold (Lacs)']);
+    const line=(vals,a)=>[...vals,...COUNTRIES.flatMap(c=>[a.c[c.code].b,a.c[c.code].n]),a.b,a.n,+pctOf(a.b,a.n).toFixed(2),+(a.total/1e5).toFixed(2),+(a.total?a.gp/a.total*100:0).toFixed(2),+(a.gap/1e5).toFixed(2)];
+    d.items.forEach(it=>aoa.push(line(it.vals,aggRows(it.rows))));
+    aoa.push(line(['GRAND TOTAL',...Array(Math.max(0,d.levels.length-1)).fill('')],aggRows(rows)));
+  } else {
+    const B=monthLabelOf(App.baseMonth), C=monthLabelOf(App.compMonth);
+    aoa.push([...lvlNames,...COUNTRIES.flatMap(c=>[`${c.label} below ${B}`,`${c.label} below ${C}`,`${c.label} Δ`]),`Below ${B}`,`Below ${C}`,'Δ Below',`FTL GRs ${B}`,`FTL GRs ${C}`,`% below ${B}`,`% below ${C}`,'Δ % below (pts)',`GP gap ${B} (Lacs)`,`GP gap ${C} (Lacs)`,'Δ GP gap (Lacs)']);
+    const line=(vals,g)=>{ const p=pairOf(g),b=p.b,c=p.c; return [...vals,...COUNTRIES.flatMap(x=>[b.c[x.code].b,c.c[x.code].b,c.c[x.code].b-b.c[x.code].b]),b.b,c.b,c.b-b.b,b.n,c.n,+pctOf(b.b,b.n).toFixed(2),+pctOf(c.b,c.n).toFixed(2),+(pctOf(c.b,c.n)-pctOf(b.b,b.n)).toFixed(2),+(b.gap/1e5).toFixed(2),+(c.gap/1e5).toFixed(2),+((c.gap-b.gap)/1e5).toFixed(2)]; };
+    d.items.forEach(it=>aoa.push(line(it.vals,it.rows)));
+    aoa.push(line(['GRAND TOTAL',...Array(Math.max(0,d.levels.length-1)).fill('')],rows));
+  }
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Summary');
+  const fmtD=r=>{ try{ return r.grdt&&typeof fmtDate==='function'?fmtDate(r.grdt):(r.grdt||''); }catch(e){ return ''; } };
+  const gl=[['GR No','GR Date','Month','Origin Zone','Origin Circle','Origin','Destination Country','Destination Zone','Destination','Customer','CNGR','Total Freight (₹)','Net Costing (₹)','GP (₹)','GP%','Threshold %','GP gap (₹)']];
+  rows.filter(r=>r._ftlBelow).sort((a,b)=>b._ftlGap-a._ftlGap).forEach(r=>gl.push([r.grno,fmtD(r),r.monthKey?monthLabelOf(r.monthKey):'',r.originzone,r.origincircle,r.origin,r.destcountry,r.destzone,r.destname,r.customer,r.cngr,Math.round(r.total||0),Math.round(r.totalexpense||0),Math.round((r.total||0)-(r.totalexpense||0)),+r._ftlGpp.toFixed(2),thrOf(r._ftlC),Math.round(r._ftlGap)]));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(gl),'Below threshold GRs');
+  XLSX.writeFile(wb,(kind==='y'?'FTL_GP_Threshold_':'FTL_GP_Threshold_MoM_')+new Date().toISOString().slice(0,10)+'.xlsx');
+}
+window.exportFtlThreshold=exportExcel;
+
+/* ===================== YIELD ANALYSIS ===================== */
+function ensureYieldPanel(){
+  let p=document.getElementById('ftlThrYieldPanel'); if(p) return p;
+  const anchor=document.getElementById('yieldPanel')||document.getElementById('kpiGridYield')?.closest('.panel');
+  if(!anchor) return null;
+  p=document.createElement('div'); p.className='panel report-panel'; p.id='ftlThrYieldPanel';
+  p.innerHTML=`<div class="panel-head"><div><h2>FTL GRs below GP% threshold</h2><div class="panel-sub" id="ftlThrYSub"></div></div>
+    <button class="btn btn-sm btn-outline" onclick="openFocusMode('ftlThrYieldPanel')" title="Focus this table full-screen">⛶ Focus</button>
+    <div class="toolbar"><select id="ftlThrYShow" title="Rows to show"><option value="ALL">Rows: All</option><option value="BELOW">Rows with below-threshold GRs</option></select>${hierSelectorHtml('ftlThrYH')}</div></div>
+    <div class="kpi-grid ftl-thr-kpis" id="ftlThrYKpis"></div><div id="ftlThrYNote"></div>
+    <div class="report-actions"><button class="btn btn-sm btn-outline" onclick="exportFtlThreshold('y')" title="Table as shown + list of every below-threshold FTL GR">Download Excel</button></div>
+    <div class="table-scroll" id="ftlThrYWrap"></div><div id="ftlThrYPager"></div>`;
+  anchor.parentNode.insertBefore(p,anchor);
+  p.querySelector('#ftlThrYShow').onchange=e=>{ App.ftlThr.y.show=e.target.value; App.ftlThr.y.page=1; renderYield(); };
+  return p;
+}
+function renderYield(){
+  const p=ensureYieldPanel(); if(!p) return;
+  const st=App.ftlThr.y, rows=yieldFtlRows(), ltOk=(App.filters.loadtype||[]).includes('FTL');
+  wireHierSelector('ftlThrYH',st,renderYield);
+  const gt=aggRows(rows);
+  const per=(typeof _yieldPeriodLbl==='function'&&_yieldPeriodLbl())||'';
+  document.getElementById('ftlThrYSub').innerHTML=`${esc(per)} · FTL only · a GR is counted when its own GP% is under its Destination Country threshold (change thresholds in Metric Definitions → Calculation Controls). Use <b>+</b> to drill, or pick Hierarchy Levels. Click a number to open those FTL GRs in GR Drill.`;
+  document.getElementById('ftlThrYKpis').innerHTML=
+    card('No. of FTL GRs below GP% threshold',`${fCount(gt.b)} <small style="font-size:12px;color:var(--muted);font-weight:600;">of ${fCount(gt.n)} FTL GRs</small>`,`<b style="color:var(--red)">${fPct(pctOf(gt.b,gt.n))}</b> below · GP gap <b>${fLacs(gt.gap)} L</b>`,esc(per),'adv')+
+    COUNTRIES.map(c=>{ const x=gt.c[c.code]; return card(`FTL ${c.label} <span style="background:var(--red-bg);color:var(--red);border-radius:8px;padding:0 6px;font-size:10px;">${thrTxt(c.code)}</span>`,`${fCount(x.b)} <small style="font-size:12px;color:var(--muted);font-weight:600;">of ${fCount(x.n)} GRs</small>`,`${fPct(pctOf(x.b,x.n))} below · GP gap ${fLacs(x.gap)} L`,'','adv'); }).join('');
+  document.getElementById('ftlThrYNote').innerHTML=noteHtml(rows,ltOk);
+  const wrap=document.getElementById('ftlThrYWrap');
+  if(!rows.length){ wrap.innerHTML='<div class="empty-state"><h2>No FTL GRs for the selected filters.</h2></div>'; document.getElementById('ftlThrYPager').innerHTML=''; return; }
+  const d=buildItems(rows,st,g=>{ let n=0; for(const r of g) if(r._ftlBelow) n++; return n; });
+  const mode=st.levels.length?'levels':'drill';
+  let items=d.items.map(it=>Object.assign(it,{a:aggRows(it.rows)}));
+  if(st.show==='BELOW') items=items.filter(it=>it.a.b>0);
+  const total=items.length, pageItems=items.slice((st.page-1)*PAGE, st.page*PAGE);
+  const cnt=(a,code,vals)=>{ const x=code?a.c[code]:a; if(code&&!x.n) return '<td style="color:#b7bfca">–</td>';
+    return `<td data-ftlgr="${esc(vals.join(SEP))}" data-ftlc="${code||''}" style="cursor:pointer" title="Open these FTL GRs in GR Drill">${x.b?`<b style="color:var(--red)">${fCount(x.b)}</b>`:'0'}<span style="color:#8a93a1;font-size:11px"> / ${fCount(x.n)}</span></td>`; };
+  const meas=(a,vals)=>COUNTRIES.map(c=>cnt(a,c.code,vals)).join('')+
+    `<td><b>${fCount(a.b)}</b></td><td>${fCount(a.n)}</td><td>${fPct(pctOf(a.b,a.n))}</td><td>${fLacs(a.total)}</td><td>${fPct(a.total?a.gp/a.total*100:0)}</td><td style="color:var(--red)">${fLacs(a.gap)}</td>`;
+  const head=`<tr>${hierHeadHtml(d.levels)}${COUNTRIES.map(c=>`<th>${c.label}<span class="unit-head">${thrTxt(c.code)} · below / FTL GRs</span></th>`).join('')}<th>Below threshold<span class="unit-head">GRs</span></th><th>FTL GRs</th><th>% below</th><th>Total Freight<span class="unit-head">Lacs</span></th><th>GP%</th><th title="GP the below GRs needed to reach their threshold: threshold × Total Freight − GP">GP gap to threshold<span class="unit-head">Lacs</span></th></tr>`;
+  const body=pageItems.map(it=>`<tr class="${mode==='drill'&&it.open?'subtotal-row':''}">${hierCellsHtml(it,mode,'data-ftly')}${meas(it.a,it.vals)}</tr>`).join('')
+    ||`<tr><td colspan="${d.levels.length+10}" style="text-align:center;padding:20px;color:#6b7686;">No rows with below-threshold GRs.</td></tr>`;
+  const blanks=Array(Math.max(0,d.levels.length-1)).fill('<td></td>').join('');
+  wrap.innerHTML=`<table class="yield-table ftl-thr-table" style="min-width:${Math.max(1180,640+d.levels.length*145)}px"><thead>${head}</thead><tbody>${body}</tbody><tfoot><tr><td class="hier">GRAND TOTAL</td>${blanks}${meas(gt,[])}</tr></tfoot></table>`;
+  wrap.querySelectorAll('[data-ftly]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const k=b.dataset.ftly;
+    if(st.expand.has(k)) [...st.expand].filter(x=>x===k||x.startsWith(k+SEP)).forEach(x=>st.expand.delete(x)); else st.expand.add(k); renderYield(); });
+  wireGrClicks(wrap,d.levels,null);
+  document.getElementById('ftlThrYPager').innerHTML=pagerHtml(st,total,'data-ftlyp');
+  document.querySelectorAll('[data-ftlyp]').forEach(b=>b.onclick=()=>{ st.page+=+b.dataset.ftlyp; renderYield(); });
+  if(window.applyStickyHierarchy) try{ applyStickyHierarchy(wrap.querySelector('table'),Math.max(1,d.levels.length)); }catch(e){}
+}
+function wireGrClicks(wrap,levels,months){
+  wrap.querySelectorAll('td[data-ftlgr]').forEach(td=>td.onclick=e=>{
+    e.stopPropagation(); const raw=td.dataset.ftlgr; const vals=raw?raw.split(SEP):[];
+    const f=filtersOf(levels,vals); f.loadtype='FTL'; if(td.dataset.ftlc) f.destcountry=td.dataset.ftlc;
+    if(window.openDirectGr) openDirectGr(f, months||null, 'FTL GP% threshold');
+  });
+}
+
+/* ===================== MoM PERFORMANCE ===================== */
+function pairOf(rows){ const b=[],c=[]; for(const r of rows){ if(r.monthKey===App.baseMonth) b.push(r); if(r.monthKey===App.compMonth) c.push(r); } return {b:aggRows(b),c:aggRows(c)}; }
+function ensureMomPanel(){
+  let p=document.getElementById('ftlThrMomPanel'); if(p) return p;
+  const anchor=document.getElementById('momPanel')||document.getElementById('kpiGrid')?.closest('.panel');
+  if(!anchor) return null;
+  p=document.createElement('div'); p.className='panel report-panel'; p.id='ftlThrMomPanel';
+  p.innerHTML=`<div class="panel-head"><div><h2>FTL GRs below GP% threshold — Base vs Comparison</h2><div class="panel-sub" id="ftlThrMSub"></div></div>
+    <button class="btn btn-sm btn-outline" onclick="openFocusMode('ftlThrMomPanel')" title="Focus this table full-screen">⛶ Focus</button>
+    <div class="toolbar"><select id="ftlThrMShow" title="Rows to show"><option value="ALL">Rows: All</option><option value="BELOW">Rows with below-threshold GRs</option><option value="UP">Below count went up</option><option value="DN">Below count went down</option></select>${hierSelectorHtml('ftlThrMH')}</div></div>
+    <div class="kpi-grid ftl-thr-kpis" id="ftlThrMKpis"></div><div id="ftlThrMNote"></div>
+    <div class="report-actions"><button class="btn btn-sm btn-outline" onclick="exportFtlThreshold('m')" title="Table as shown + list of every below-threshold FTL GR of both months">Download Excel</button></div>
+    <div class="table-scroll" id="ftlThrMWrap"></div><div id="ftlThrMPager"></div>`;
+  anchor.parentNode.insertBefore(p,anchor);
+  p.querySelector('#ftlThrMShow').onchange=e=>{ App.ftlThr.m.show=e.target.value; App.ftlThr.m.page=1; renderMom(); };
+  return p;
+}
+function renderMom(){
+  if(!App.baseMonth||!App.compMonth) return;
+  const p=ensureMomPanel(); if(!p) return;
+  const st=App.ftlThr.m, rows=momFtlRows(), ltOk=(App.filters.loadtype||[]).includes('FTL');
+  const B=monthLabelOf(App.baseMonth), C=monthLabelOf(App.compMonth);
+  wireHierSelector('ftlThrMH',st,renderMom);
+  const cap=(typeof momCompareCap==='function')?momCompareCap(App.baseMonth,App.compMonth):31;
+  document.getElementById('ftlThrMSub').innerHTML=`${esc(B)} (Base) vs ${esc(C)} (Comparison)${cap<31?` · both months cut to day 1–${cap} (same as MoM)`:''} · FTL only. Fewer GRs below threshold = <span class="mom-delta-fav">favourable</span>. Click a number to open those FTL GRs in GR Drill.`;
+  const gt=pairOf(rows);
+  const kc=(title,b,c)=>{ const pb=pctOf(b.b,b.n), pc=pctOf(c.b,c.n), dv=c.b-b.b, dp=pc-pb;
+    return card(title,`${fCount(b.b)} → ${fCount(c.b)} <span class="${dCls(dv)}" style="font-size:13px">(${fSigned(dv)})</span>`,
+      `% below ${fPct(pb)} → ${fPct(pc)} <b class="${dCls(dp)}">${fPts(dp)}</b>`,`GP gap ${fLacs(b.gap)} → ${fLacs(c.gap)} L · ${Math.abs(dv)<1e-9?'Neutral':dv<0?'Favourable':'Adverse'}`, Math.abs(dv)<1e-9?'muted':(dv<0?'fav':'adv')); };
+  document.getElementById('ftlThrMKpis').innerHTML=kc('No. of FTL GRs below GP% threshold',gt.b,gt.c)+
+    COUNTRIES.map(x=>kc(`FTL ${x.label} <span style="background:var(--red-bg);color:var(--red);border-radius:8px;padding:0 6px;font-size:10px;">${thrTxt(x.code)}</span>`,Object.assign({},gt.b.c[x.code]),Object.assign({},gt.c.c[x.code]))).join('');
+  document.getElementById('ftlThrMNote').innerHTML=noteHtml(rows,ltOk);
+  const wrap=document.getElementById('ftlThrMWrap');
+  if(!rows.length){ wrap.innerHTML='<div class="empty-state"><h2>No FTL GRs in the Base / Comparison month for the selected filters.</h2></div>'; document.getElementById('ftlThrMPager').innerHTML=''; return; }
+  const d=buildItems(rows,st,g=>{ let n=0; for(const r of g) if(r._ftlBelow&&r.monthKey===App.compMonth) n++; return n; });
+  const mode=st.levels.length?'levels':'drill';
+  let items=d.items.map(it=>Object.assign(it,{p:pairOf(it.rows)}));
+  if(st.show==='BELOW') items=items.filter(it=>it.p.b.b>0||it.p.c.b>0);
+  else if(st.show==='UP') items=items.filter(it=>it.p.c.b>it.p.b.b);
+  else if(st.show==='DN') items=items.filter(it=>it.p.c.b<it.p.b.b);
+  const total=items.length, pageItems=items.slice((st.page-1)*PAGE, st.page*PAGE);
+  const num=(v,vals,code,month)=>`<td data-ftlgr="${esc(vals.join(SEP))}" data-ftlc="${code||''}" data-ftlm="${month}" style="cursor:pointer" title="Open these FTL GRs in GR Drill">${v?`<b>${fCount(v)}</b>`:'0'}</td>`;
+  const delta=(v,fmt)=>`<td class="${dCls(v)}">${(fmt||fSigned)(v)}</td>`;
+  const meas=(p,vals)=>{ const b=p.b,c=p.c;
+    return COUNTRIES.map(x=>{ const bb=b.c[x.code], cc=c.c[x.code]; if(!bb.n&&!cc.n) return '<td style="color:#b7bfca">–</td><td style="color:#b7bfca">–</td><td style="color:#b7bfca">–</td>';
+        return num(bb.b,vals,x.code,'b')+num(cc.b,vals,x.code,'c')+delta(cc.b-bb.b); }).join('')
+      +num(b.b,vals,'','b')+num(c.b,vals,'','c')+delta(c.b-b.b)
+      +`<td>${fCount(b.n)}</td><td>${fCount(c.n)}</td>`
+      +`<td>${fPct(pctOf(b.b,b.n))}</td><td>${fPct(pctOf(c.b,c.n))}</td>`+delta(pctOf(c.b,c.n)-pctOf(b.b,b.n),fPts)
+      +`<td>${fLacs(b.gap)}</td><td>${fLacs(c.gap)}</td>`+delta(c.gap-b.gap,v=>(v>0?'+':v<0?'−':'')+fLacs(Math.abs(v)));
+  };
+  const sub3=`<th>${esc(B)}</th><th>${esc(C)}</th><th class="delta-metric-head"><span class="delta-symbol">Δ</span></th>`;
+  const head=`<tr>${hierHeadHtml(d.levels,2)}${COUNTRIES.map(x=>`<th colspan="3">${x.label} below<span class="unit-head">${thrTxt(x.code)} · GRs</span></th>`).join('')}<th colspan="3">Below threshold<span class="unit-head">GRs</span></th><th colspan="2">FTL GRs</th><th colspan="3">% below</th><th colspan="3" title="threshold × Total Freight − GP of the below GRs">GP gap to threshold<span class="unit-head">Lacs</span></th></tr>`
+    +`<tr>${COUNTRIES.map(()=>sub3).join('')}${sub3}<th>${esc(B)}</th><th>${esc(C)}</th>${sub3}${sub3}</tr>`;
+  const ncol=d.levels.length+COUNTRIES.length*3+11;
+  const body=pageItems.map(it=>`<tr class="${mode==='drill'&&it.open?'subtotal-row':''}">${hierCellsHtml(it,mode,'data-ftlm2')}${meas(it.p,it.vals)}</tr>`).join('')
+    ||`<tr><td colspan="${ncol}" style="text-align:center;padding:20px;color:#6b7686;">No rows match the Rows option.</td></tr>`;
+  const blanks=Array(Math.max(0,d.levels.length-1)).fill('<td></td>').join('');
+  wrap.innerHTML=`<table class="yield-table mom-matrix ftl-thr-table" style="min-width:${Math.max(1900,1500+d.levels.length*145)}px"><thead>${head}</thead><tbody>${body}</tbody><tfoot><tr><td class="hier">GRAND TOTAL</td>${blanks}${meas(gt,[])}</tr></tfoot></table>`;
+  wrap.querySelectorAll('[data-ftlm2]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const k=b.dataset.ftlm2;
+    if(st.expand.has(k)) [...st.expand].filter(x=>x===k||x.startsWith(k+SEP)).forEach(x=>st.expand.delete(x)); else st.expand.add(k); renderMom(); });
+  wrap.querySelectorAll('td[data-ftlgr]').forEach(td=>td.onclick=e=>{
+    e.stopPropagation(); const raw=td.dataset.ftlgr, vals=raw?raw.split(SEP):[];
+    const f=filtersOf(d.levels,vals); f.loadtype='FTL'; if(td.dataset.ftlc) f.destcountry=td.dataset.ftlc;
+    if(window.openDirectGr) openDirectGr(f,[td.dataset.ftlm==='b'?App.baseMonth:App.compMonth],'FTL GP% threshold');
+  });
+  document.getElementById('ftlThrMPager').innerHTML=pagerHtml(st,total,'data-ftlmp');
+  document.querySelectorAll('[data-ftlmp]').forEach(b=>b.onclick=()=>{ st.page+=+b.dataset.ftlmp; renderMom(); });
+  if(window.applyStickyHierarchy) try{ applyStickyHierarchy(wrap.querySelector('table'),Math.max(1,d.levels.length)); }catch(e){}
+}
+
+/* ---------- hooks ---------- */
+function render(){
+  if(!App.rows||!App.rows.length) return;
+  const key=document.querySelector('.tab.active')?.getAttribute('data-page');
+  try{ if(key==='yield') renderYield(); else if(key==='mom') renderMom(); }catch(e){ console.error('ftlThr',e); }
+}
+window.renderFtlThreshold=render;
+{ const _ya=window.renderYieldAnalysis; if(typeof _ya==='function'){ window.renderYieldAnalysis=function(){ const r=_ya.apply(this,arguments); try{ renderYield(); }catch(e){ console.error('ftlThr yield',e); } return r; }; try{ renderYieldAnalysis=window.renderYieldAnalysis; }catch(e){} } }
+{ const _rm=window.renderMomPage; if(typeof _rm==='function'){ window.renderMomPage=function(){ const r=_rm.apply(this,arguments); try{ renderMom(); }catch(e){ console.error('ftlThr mom',e); } return r; }; try{ renderMomPage=window.renderMomPage; }catch(e){} } }
+})();
+</script>
+
 </body>
 </html>
