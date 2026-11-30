@@ -68,7 +68,10 @@ function WT_menu_(ui) {
   return ui.createMenu('GR Reports')
     .addItem('Refresh now', 'weeklyTrackersUpdate')
     .addItem('Turn on daily 9 AM refresh', 'weeklyTrackersOn')
-    .addItem('Turn off daily refresh', 'weeklyTrackersOff');
+    .addItem('Turn off daily refresh', 'weeklyTrackersOff')
+    .addSeparator()
+    .addItem('Refresh Lost customers reactivated', 'lostReactivatedUpdate')
+    .addItem('Lost customers: set history file', 'lostReactivatedSetHistory');
 }
 
 /** Installs the daily 9 AM refresh, then refreshes the sheets. */
@@ -78,11 +81,15 @@ function weeklyTrackersOn() {
   WT_ensureUdTrigger_();
   ScriptApp.newTrigger('weeklyTrackersScheduled').timeBased().atHour(WT_.HOUR).nearMinute(0).everyDays(1)
     .inTimezone(WT_.TZ).create();
+  removeTriggers_('lostReactivatedScheduled');   // Lost customers reactivated sheet, its own run (LostReactivated.gs)
+  ScriptApp.newTrigger('lostReactivatedScheduled').timeBased().atHour(LR_.HOUR).nearMinute(30).everyDays(1)
+    .inTimezone(WT_.TZ).create();
   return weeklyTrackersUpdate();
 }
 
 function weeklyTrackersOff() {
   removeTriggers_('weeklyTrackersScheduled');
+  removeTriggers_('lostReactivatedScheduled');
   removeTriggers_('weeklyTrackersOnEdit');
   WT_toast_('GR Reports: daily refresh is off.');
 }
