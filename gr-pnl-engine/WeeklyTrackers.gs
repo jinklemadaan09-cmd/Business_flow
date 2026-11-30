@@ -16,7 +16,7 @@
  * Only the ongoing month and the last month are kept in the sheets (they stay light).
  *
  * Weeks: W1 = 1-7, W2 = 8-14, W3 = 15-21, W4 = 22-28, W5 = 29 to month end (same as the dashboard).
- * Zone = BOOKING ZONE. Load type SML is LTL. Head Office (zone / circle / branch "HEAD OFFICE" or "HO") is left out.
+ * Zone = BOOKING ZONE. Load type SML is LTL. Head Office GRs are left out with the dashboard's rule (see WT_isHo_).
  * GP = TOTAL FREIGHT - NET COSTING (TOTAL EXPENSE when NET COSTING is not in the data), as the dashboard.
  * FTL GP thresholds by destination country: Domestic 10%, Nepal 18%, Bangladesh 24%, Bhutan 28%.
  * NBD = the dashboard's rule: a consignor with no GR in the previous 6 months (Pan India).
@@ -164,6 +164,7 @@ function WT_build_(headers, eachRow, extra) {
   };
   if (ix.d < 0) throw new Error('GR DT column not found');
   var cost = ix.nc >= 0 ? ix.nc : ix.te;
+  var hoCols = WT_hoCols_(headers);
 
   // pass 1: last data day + consignor months (history)
   var last = '', hist = {}, first = null;
@@ -178,7 +179,7 @@ function WT_build_(headers, eachRow, extra) {
   eachRow(function (r) {
     var d = r[ix.d];
     if (typeof d !== 'string' || d.length < 10) return;
-    if (WT_isHo_(r[ix.z]) || (ix.ci >= 0 && WT_isHo_(r[ix.ci])) || (ix.br >= 0 && WT_isHo_(r[ix.br]))) return;   // Head Office is left out
+    if (WT_hoRow_(r, hoCols)) return;   // Head Office is left out
     d = d.slice(0, 10);
     if (d > last) last = d;
     addHist(WT_party_(r[ix.p]), WT_mi_(d), d, r[ix.z], r[ix.co]);
@@ -187,11 +188,11 @@ function WT_build_(headers, eachRow, extra) {
   if (extra) extra(function (h2, rows2) {
     var di = WT_colIn_(h2, ['GR DT', 'GR DATE']), pi = WT_colIn_(h2, ['CONSIGNOR', 'CNGR']);
     var zi = WT_colIn_(h2, ['BOOKING ZONE', 'ORIGIN ZONE']), ci = WT_colIn_(h2, ['COMPANY']);
-    var hc = WT_colIn_(h2, ['BOOKING CIRCLE', 'ORIGIN CIRCLE']), hb = WT_colIn_(h2, ['BOOKING BRANCH', 'ORIGIN']);
+    var ho2 = WT_hoCols_(h2);
     if (di < 0 || pi < 0) return;
     rows2.forEach(function (r) {
       var d = r[di];
-      if ((zi >= 0 && WT_isHo_(r[zi])) || (hc >= 0 && WT_isHo_(r[hc])) || (hb >= 0 && WT_isHo_(r[hb]))) return;
+      if (WT_hoRow_(r, ho2)) return;
       if (typeof d === 'string' && d.length >= 10) { d = d.slice(0, 10); addHist(WT_party_(r[pi]), WT_mi_(d), d, zi >= 0 ? r[zi] : '', ci >= 0 ? r[ci] : ''); }
     });
   });
@@ -276,10 +277,29 @@ function WT_build_(headers, eachRow, extra) {
   };
 }
 
-/** Head Office rows (zone, circle or branch named "HEAD OFFICE", "HO" or "H.O.") are left out of every report. */
+/**
+ * Head Office rule, same as the dashboard: a GR is left out when its origin / destination zone, circle,
+ * branch, destination or delivery point has "HEAD OFFICE", "HO" or "H.O" as a whole word
+ * (upper-cased, punctuation turned into spaces), so "HOSUR" is not matched.
+ */
+var WT_HO_COLS_ = [
+  ['BOOKING ZONE', 'ORIGIN ZONE'], ['DESTINATION ZONE', 'DEST ZONE'],
+  ['BOOKING CIRCLE', 'ORIGIN CIRCLE'], ['DESTINATION CIRCLE', 'DEST CIRCLE'],
+  ['BOOKING BRANCH', 'ORIGIN BRANCH'], ['ORIGIN'], ['DESTINATION BRANCH', 'DEST BRANCH'],
+  ['DESTINATION'], ['DELIVERY POINT', 'DELIVERY BRANCH']
+];
+function WT_hoCols_(h) {
+  var out = [];
+  WT_HO_COLS_.forEach(function (names) { var k = WT_colIn_(h, names); if (k >= 0 && out.indexOf(k) < 0) out.push(k); });
+  return out;
+}
+function WT_hoRow_(r, cols) {
+  for (var i = 0; i < cols.length; i++) if (WT_isHo_(r[cols[i]])) return true;
+  return false;
+}
 function WT_isHo_(v) {
-  var s = WT_txt_(v).toUpperCase();
-  return /HEAD\s*OFFICE/.test(s) || /^H\.?\s*O\.?(\s|$)/.test(s);
+  var s = ' ' + String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]+/g, ' ') + ' ';
+  return / HEAD OFFICE /.test(s) || / HO /.test(s) || / H O /.test(s);
 }
 
 function WT_destMap_() {
