@@ -9,6 +9,11 @@
  *                                    Company dropdown: Parivahan / Express / Both
  *   3. NBD Revenue Tracker           zone-wise, week by week: NBD revenue (Rs Lacs), NBD parties,
  *                                    lost customers, reactivated customers and reactivated %
+ *   4. Upscaling and Downscaling     zone-wise, weekly and monthly: upscale / downscale / new / lost
+ *                                    customers and Rs Lacs (see the section at the end of this file)
+ *   5. Cross-sell Business (ASMP)    zone-wise, week by week: Rs Lacs of business that existing customers
+ *                                    (PAN, active in the last 6 months) gave to a NEW destination zone,
+ *                                    NEW destination circle or NEW product (FTL / LTL)
  *
  * Each sheet has ONE visible tab ("Tracker"): Month, Week, Date from / Date to (and Company on LTL Yield)
  * at the top, then the tables. The FTL sheet has three tables: zone-wise, country-wise and zone x country.
@@ -26,7 +31,7 @@
  *
  * Refresh: every day at 9 AM (menu GR PNL Engine > GR Reports > Turn on daily 9 AM refresh), and any
  * time from the menu "GR Reports > Refresh now". Nothing about the refresh is written on the sheets.
- * The account that owns the engine needs Editor access to the three sheets.
+ * The account that owns the engine needs Editor access to the five sheets.
  */
 
 var WT_ = {
@@ -39,8 +44,12 @@ var WT_ = {
   SHEETS: {
     ftl: { id: '1dXpOPOyqDtRmBfC27Lnkm34wLGNgw054EQbDACmbgSo', title: 'FTL bookings below GP level' },
     ltl: { id: '1mVCvOhuwcx2L8N9SFnYRXjwnMbImOTGstAXcGm7DNdw', title: 'LTL Yield' },
-    nbd: { id: '1mg16dVjEC6sfy67n-Owj2XBfZup5owBzEXe5X1bs1tA', title: 'NBD Revenue Tracker' }
+    nbd: { id: '1mg16dVjEC6sfy67n-Owj2XBfZup5owBzEXe5X1bs1tA', title: 'NBD Revenue Tracker' },
+    ud:  { id: '1oCiRyP6Vit1v7GPJG6Lh0FAM_Cinz1Q6TnApfvAlEj8', title: 'Upscaling and Downscaling' },
+    xs:  { id: '18lwTDq553PjEBVBuHEyfqdAZOdOZ_eE_jwaS9w5ohzU', title: 'Cross-sell Business (ASMP)' }
   },
+  HAS_COMPANY: { ltl: 1, ud: 1, xs: 1 },   // sheets with the Company filter (J2)
+  UD_FLAT_RS: 500, UD_FLAT_PCT: 0.05,      // up / down: smaller changes are "flat" (dashboard rule)
   COLORS: { head: '#0B2545', head2: '#123A68', headText: '#FFFFFF', total: '#E8EEF6', line: '#D9DEE7',
             sub: '#6B7280', good: '#1A7F42', bad: '#C0392B', ctl: '#EAF3FC' }
 };
@@ -66,6 +75,7 @@ function WT_menu_(ui) {
 function weeklyTrackersOn() {
   removeTriggers_('weeklyTrackersScheduled');
   removeTriggers_('weeklyTrackersOnEdit');   // older version had a tick box on the sheets
+  WT_ensureUdTrigger_();
   ScriptApp.newTrigger('weeklyTrackersScheduled').timeBased().atHour(WT_.HOUR).nearMinute(0).everyDays(1)
     .inTimezone(WT_.TZ).create();
   return weeklyTrackersUpdate();
@@ -102,6 +112,7 @@ function WT_run_() {
     var state = loadState_();
     if (!hasMaster_(state)) return 'No master data yet.';
     var parts = (state.masterParts || []).slice();
+    try { WT_ensureUdTrigger_(); } catch (e) { /* filters on Upscaling and Downscaling then need Refresh now */ }
     var model = WT_build_(state.headers, function (each) {
       parts.forEach(function (id) { readJsonFile_(id).rows.forEach(each); });
     }, WT_extraHistory_(state));
@@ -160,7 +171,9 @@ function WT_build_(headers, eachRow, extra) {
     p: col(['CONSIGNOR', 'CNGR']), cw: col(['CWEIGHT', 'CHARGED WEIGHT']),
     fr: col(['BASIC FREIGHT', 'FREIGHT']), tf: col(['TOTAL FREIGHT']),
     nc: col(['NET COSTING']), te: col(['TOTAL EXPENSE', 'TOTAL EXPENSES']),
-    ci: col(['BOOKING CIRCLE', 'ORIGIN CIRCLE']), br: col(['BOOKING BRANCH', 'ORIGIN'])
+    ci: col(['BOOKING CIRCLE', 'ORIGIN CIRCLE']), br: col(['BOOKING BRANCH', 'ORIGIN']),
+    pan: col(['CONSIGNOR UNIQUE ID', 'CONSIGNOR PAN', 'PAN']),
+    dz: col(['DESTINATION ZONE', 'DEST ZONE']), dci: col(['DESTINATION CIRCLE', 'DEST CIRCLE'])
   };
   if (ix.d < 0) throw new Error('GR DT column not found');
   var cost = ix.nc >= 0 ? ix.nc : ix.te;
@@ -175,6 +188,24 @@ function WT_build_(headers, eachRow, extra) {
     if (!x || d > x.d) h[m] = { d: d, z: z, co: co };
     if (first == null || m < first) first = m;
   };
+  // cross-sell history: xh[customer] = { m: {month: 1}, dz: {dest zone: {month: 1}}, dc: {...}, lt: {...} }
+  var xh = {}, panOf = {};
+  // some rows have no CONSIGNOR UNIQUE ID: use the PAN the same consignor name has on other rows
+  var learnPan = function (r, a, p) {
+    var v = a >= 0 ? WT_txt_(r[a]).toUpperCase() : '';
+    if (v) panOf[WT_party_(r[p]).toUpperCase()] = v;
+  };
+  var cust = function (r, a, p) {
+    var v = a >= 0 ? WT_txt_(r[a]).toUpperCase() : '', n = WT_party_(r[p]).toUpperCase();
+    return v || panOf[n] || n;
+  };
+  var addX = function (cid, m, dz, dc, lt) {
+    var h = xh[cid]; if (!h) h = xh[cid] = { m: {}, dz: {}, dc: {}, lt: {} };
+    h.m[m] = 1;
+    if (dz) (h.dz[dz] = h.dz[dz] || {})[m] = 1;
+    if (dc) (h.dc[dc] = h.dc[dc] || {})[m] = 1;
+    if (lt) (h.lt[lt] = h.lt[lt] || {})[m] = 1;
+  };
   var rows = [];
   eachRow(function (r) {
     var d = r[ix.d];
@@ -183,17 +214,28 @@ function WT_build_(headers, eachRow, extra) {
     d = d.slice(0, 10);
     if (d > last) last = d;
     addHist(WT_party_(r[ix.p]), WT_mi_(d), d, r[ix.z], r[ix.co]);
+    learnPan(r, ix.pan, ix.p);
     rows.push(r);
+  });
+  rows.forEach(function (r) {
+    addX(cust(r, ix.pan, ix.p), WT_mi_(r[ix.d].slice(0, 10)), WT_up_(r, ix.dz), WT_up_(r, ix.dci), WT_lt_(r[ix.lt]));
   });
   if (extra) extra(function (h2, rows2) {
     var di = WT_colIn_(h2, ['GR DT', 'GR DATE']), pi = WT_colIn_(h2, ['CONSIGNOR', 'CNGR']);
     var zi = WT_colIn_(h2, ['BOOKING ZONE', 'ORIGIN ZONE']), ci = WT_colIn_(h2, ['COMPANY']);
-    var ho2 = WT_hoCols_(h2);
+    var ho2 = WT_hoCols_(h2), ai = WT_colIn_(h2, ['CONSIGNOR UNIQUE ID', 'CONSIGNOR PAN', 'PAN']);
+    var dzi = WT_colIn_(h2, ['DESTINATION ZONE', 'DEST ZONE']), dci = WT_colIn_(h2, ['DESTINATION CIRCLE', 'DEST CIRCLE']);
+    var li = WT_colIn_(h2, ['LOAD TYPE']);
     if (di < 0 || pi < 0) return;
+    rows2.forEach(function (r) { learnPan(r, ai, pi); });
     rows2.forEach(function (r) {
       var d = r[di];
       if (WT_hoRow_(r, ho2)) return;
-      if (typeof d === 'string' && d.length >= 10) { d = d.slice(0, 10); addHist(WT_party_(r[pi]), WT_mi_(d), d, zi >= 0 ? r[zi] : '', ci >= 0 ? r[ci] : ''); }
+      if (typeof d === 'string' && d.length >= 10) {
+        d = d.slice(0, 10);
+        addHist(WT_party_(r[pi]), WT_mi_(d), d, zi >= 0 ? r[zi] : '', ci >= 0 ? r[ci] : '');
+        addX(cust(r, ai, pi), WT_mi_(d), WT_up_(r, dzi), WT_up_(r, dci), li >= 0 ? WT_lt_(r[li]) : '');
+      }
     });
   });
   if (!last) return { cur: null };
@@ -202,7 +244,12 @@ function WT_build_(headers, eachRow, extra) {
   var M = {}; M[curI] = WT_mlab_(curI); M[prevI] = WT_mlab_(prevI);
   var G = WT_.NBD_GAP;
   var thr = WT_.THRESHOLDS, destMap = WT_destMap_();
-  var agg = { ftl: {}, ltl: {}, nbd: {} }, zones = {}, seenParty = {};
+  var agg = { ftl: {}, ltl: {}, nbd: {}, xs: {} }, zones = {}, seenParty = {}, ud = {};
+  var inWin = function (months, a, b) {  // any of these months in [a, b]
+    if (!months) return false;
+    for (var m = a; m <= b; m++) if (months[m]) return true;
+    return false;
+  };
   var bump = function (tab, key, vals) {
     var o = agg[tab][key];
     if (!o) o = agg[tab][key] = vals.map(function () { return 0; });
@@ -220,6 +267,11 @@ function WT_build_(headers, eachRow, extra) {
   // pass 2: report months only
   rows.forEach(function (r) {
     var d = r[ix.d].slice(0, 10), m = WT_mi_(d);
+    // up / down: Total Freight per consignor, booking zone, company and day for the last 4 months
+    if (m >= curI - 3) {
+      var uk = [WT_party_(r[ix.p]), WT_zone_(r[ix.z]), WT_txt_(r[ix.co]).toUpperCase() || 'UNSPECIFIED', d].join('\u0001');
+      ud[uk] = (ud[uk] || 0) + WT_n_(r[ix.tf]);
+    }
     if (m !== curI && m !== prevI) return;
     var day = +d.slice(8, 10);
     var wk = WT_WEEKS_[Math.min(4, Math.floor((day - 1) / 7))];
@@ -227,7 +279,7 @@ function WT_build_(headers, eachRow, extra) {
     var z = WT_zone_(r[ix.z]);
     var cmp = (m === curI || day <= cutDay) ? 'Y' : 'N';
     var key = [M[m], wk, co, z, cmp, d, ''].join('\u0001');
-    var lt = WT_txt_(r[ix.lt]).toUpperCase(); if (lt === 'SML') lt = 'LTL';
+    var lt = WT_lt_(r[ix.lt]);
     var tf = WT_n_(r[ix.tf]), cw = WT_n_(r[ix.cw]), fr = WT_n_(r[ix.fr]), ex = WT_n_(cost >= 0 ? r[cost] : 0);
     zones[z] = (zones[z] || 0) + (m === curI ? tf : 0);
 
@@ -252,6 +304,18 @@ function WT_build_(headers, eachRow, extra) {
       var react = isNew && hasBefore(h, m - G);
       bump('nbd', key, [tf, isNew ? 1 : 0, react ? 1 : 0, 0]);
     }
+
+    // cross-sell (ASMP): a customer (PAN) with business in the previous G months books to a destination
+    // zone, destination circle or product (FTL / LTL) it did not use in those months
+    var cid = cust(r, ix.pan, ix.p), x = xh[cid];
+    bump('xs', key, [0, 0, 0, 0, tf]);
+    if (x && inWin(x.m, m - G, m - 1)) {
+      var dz = WT_up_(r, ix.dz), dc = WT_up_(r, ix.dci);
+      var nz = !!dz && !inWin(x.dz[dz], m - G, m - 1);
+      var nc = !!dc && !inWin(x.dc[dc], m - G, m - 1);
+      var np = !!lt && !inWin(x.lt[lt], m - G, m - 1);
+      if (nz || nc || np) bump('xs', key.replace(/\u0001$/, '\u0001' + cid), [tf, nz ? tf : 0, nc ? tf : 0, np ? tf : 0, 0]);
+    }
   });
 
   // lost customers at the start of each report month: business before (m - G), none in [m - G, m - 1].
@@ -272,7 +336,8 @@ function WT_build_(headers, eachRow, extra) {
   return {
     cur: M[curI], prev: M[prevI], lastDay: last, cutDay: cutDay, zones: zoneList,
     curDays: WT_daysIn_(curI), prevDays: WT_daysIn_(prevI),
-    historyFrom: first == null ? '' : WT_mlab_(first), agg: agg,
+    historyFrom: first == null ? '' : WT_mlab_(first), agg: agg, curI: curI,
+    ud: Object.keys(ud).map(function (k) { var p = k.split('\u0001'); return [p[0], p[1], p[2], p[3], ud[k]]; }),
     companies: ['PARIVAHAN', 'EXPRESS']
   };
 }
@@ -315,6 +380,8 @@ function WT_colIn_(h, names) {
 function WT_norm_(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function WT_txt_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
 function WT_party_(v) { return WT_txt_(v) || 'UNSPECIFIED'; }
+function WT_up_(r, i) { return i >= 0 ? WT_txt_(r[i]).toUpperCase() : ''; }
+function WT_lt_(v) { var s = WT_txt_(v).toUpperCase(); return s === 'SML' ? 'LTL' : s; }
 function WT_n_(v) { v = Number(v); return isFinite(v) ? v : 0; }
 function WT_mi_(iso) { return (+iso.slice(0, 4)) * 12 + (+iso.slice(5, 7) - 1); }
 function WT_daysIn_(i) { return new Date(Date.UTC(Math.floor(i / 12), i % 12 + 1, 0)).getUTCDate(); }
@@ -336,7 +403,8 @@ function WT_zone_(v) {
 var WT_DATA_COLS_ = {
   ftl: ['FTL GRs', 'Below GP GRs', 'GP gap (Rs)', 'Total Freight (Rs)'],
   ltl: ['Basic Freight (Rs)', 'Total Freight (Rs)', 'CWeight (kg)', 'GRs'],
-  nbd: ['NBD Revenue (Rs)', 'NBD consignors', 'Reactivated consignors', 'Lost consignors (start of month)']
+  nbd: ['NBD Revenue (Rs)', 'NBD consignors', 'Reactivated consignors', 'Lost consignors (start of month)'],
+  xs: ['Cross-sell (Rs)', 'New dest zone (Rs)', 'New dest circle (Rs)', 'New product (Rs)', 'Total Freight (Rs)']
 };
 var WT_COUNTRIES_ = [['NEPAL', 'Nepal'], ['BHUTAN', 'Bhutan'], ['BANGLADESH', 'Bangladesh'], ['INDIA', 'Domestic']];
 
@@ -349,7 +417,7 @@ function WT_render_(kind, model) {
     if (ss.getSheets().length === 1 && s0.getLastRow() === 0 && s0.getName() !== WT_.DATA) { sh = s0; sh.setName(WT_.TAB); }
     else sh = ss.insertSheet(WT_.TAB, 0);
   }
-  var hasCo = kind === 'ltl';
+  var hasCo = !!WT_.HAS_COMPANY[kind];
   // keep what the reader picked, when it is still valid
   var months = [model.cur, model.prev];
   var pick = { m: model.cur, w: 'All', c: 'Both', from: '', to: '' };
@@ -362,14 +430,14 @@ function WT_render_(kind, model) {
     if (hasCo && old[8] === 'Company' && /^(Parivahan|Express|Both)$/.test(old[9])) pick.c = old[9];
   }
 
-  WT_writeData_(ss, kind, model);
+  if (kind === 'ud') WT_writeUdData_(ss, model); else WT_writeData_(ss, kind, model);
 
   sh.clear();
   sh.clearConditionalFormatRules();
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
   sh.setHiddenGridlines(true);
 
-  var tables = WT_layout_(kind, model);
+  var tables = kind === 'ud' ? WT_udTables_(model.ud, WT_udMeta_(model), WT_udPick_(pick, ss)) : WT_layout_(kind, model);
   var nCols = Math.max.apply(null, tables.map(function (t) { return t.cols.length; }));
   var need = 4 + tables.reduce(function (a, t) { return a + t.rows.length + 4; }, 0);
   WT_fit_(sh, need, Math.max(nCols, 12));
@@ -399,18 +467,31 @@ function WT_render_(kind, model) {
   ['A2', 'C2', 'E2', 'G2', 'I2'].forEach(function (a) { sh.getRange(a).setFontColor(C.sub).setHorizontalAlignment('right'); });
   sh.getRange('A3').setValue('Data up to').setFontColor(C.sub).setHorizontalAlignment('right');
   sh.getRange('B3').setValue(WT_dmy_(model.lastDay)).setFontColor(C.sub);
+  WT_paint_(sh, tables);
+  ss.setActiveSheet(sh);
+  SpreadsheetApp.flush();
+}
 
+/** Writes the tables from row 5 down. A table has formulas (cols[].f) or plain values (t.data). */
+function WT_paint_(sh, tables) {
+  var C = WT_.COLORS;
+  var nCols = Math.max.apply(null, tables.map(function (t) { return t.cols.length; }));
   var r = 5, rules = [], firstTop = 0;
   tables.forEach(function (t, ti) {
     if (tables.length > 1) { sh.getRange(r, 1).setValue(t.title).setFontWeight('bold').setFontColor(C.head); r++; }
     var top = r, first = r + 1, n = t.rows.length, nc = t.cols.length;
     if (!firstTop) firstTop = top;
-    sh.getRange(top, 1, 1, nc).setFormulas([t.cols.map(function (c) { return c.h; })]);
-    sh.getRange(first, 1, n, 1).setValues(t.rows.map(function (x) { return [x.label]; }));
-    sh.getRange(first, 2, n, nc - 1).setFormulas(t.rows.map(function (x, i) {
-      var zc = x.z || ('$A' + (first + i)), gc = x.g || '"*"';
-      return t.cols.slice(1).map(function (c) { return '=' + c.f(zc, gc); });
-    }));
+    if (t.data) {
+      sh.getRange(top, 1, 1, nc).setValues([t.cols.map(function (c) { return c.h; })]);
+      sh.getRange(first, 1, n, nc).setValues(t.rows.map(function (x, i) { return [x.label].concat(t.data[i]); }));
+    } else {
+      sh.getRange(top, 1, 1, nc).setFormulas([t.cols.map(function (c) { return c.h; })]);
+      sh.getRange(first, 1, n, 1).setValues(t.rows.map(function (x) { return [x.label]; }));
+      sh.getRange(first, 2, n, nc - 1).setFormulas(t.rows.map(function (x, i) {
+        var zc = x.z || ('$A' + (first + i)), gc = x.g || '"*"';
+        return t.cols.slice(1).map(function (c) { return '=' + c.f(zc, gc); });
+      }));
+    }
     sh.getRange(top, 1, 1, nc).setBackground(C.head).setFontColor(C.headText).setFontWeight('bold').setWrap(true)
       .setHorizontalAlignment('center').setVerticalAlignment('middle');
     if (t.monthFrom) sh.getRange(top, t.monthFrom, 1, nc - t.monthFrom + 1).setBackground(C.head2);
@@ -432,13 +513,11 @@ function WT_render_(kind, model) {
   sh.setFrozenRows(tables.length > 1 ? 3 : firstTop);
   sh.setFrozenColumns(1);
   sh.setConditionalFormatRules(rules);
-  ss.setActiveSheet(sh);
-  SpreadsheetApp.flush();
 }
 
 function WT_writeData_(ss, kind, model) {
   var d = ss.getSheetByName(WT_.DATA) || ss.insertSheet(WT_.DATA);
-  var vals = [['Month', 'Week', 'Company', 'Zone', 'Same days', 'Date', 'Day', 'Country'].concat(WT_DATA_COLS_[kind])];
+  var vals = [['Month', 'Week', 'Company', 'Zone', 'Same days', 'Date', 'Day', kind === 'xs' ? 'Customer' : 'Country'].concat(WT_DATA_COLS_[kind])];
   var agg = model.agg[kind];
   Object.keys(agg).sort().forEach(function (k) {
     var p = k.split('\u0001'), iso = p[5] || '';
@@ -461,11 +540,19 @@ function WT_writeData_(ss, kind, model) {
  * o.wk / o.z / o.co / o.g (country) / o.mon / o.cmp = criteria. Dates: the Date from / Date to cells (F2 / H2)
  * filter the ongoing period by date and the last-month comparison by day of month. o.nodate: no date filter.
  */
-var WT_SUMCOL_ = { F: 'I', G: 'J', H: 'K', I: 'L' };
+var WT_SUMCOL_ = { F: 'I', G: 'J', H: 'K', I: 'L', J: 'M' };
 function WT_s_(col, o) {
   var D = WT_.DATA, c = WT_SUMCOL_[col];
-  var s = 'SUMIFS(' + D + '!$' + c + ':$' + c + ',' +
-    D + '!$A:$A,' + (o.mon || '$B$2') + ',' +
+  return 'SUMIFS(' + D + '!$' + c + ':$' + c + ',' + WT_crit_(o) + ')';
+}
+/** Distinct customers (data column H) with a value in the first sum column, same criteria as WT_s_. */
+function WT_cu_(o) {
+  var D = WT_.DATA;
+  return 'COUNTUNIQUEIFS(' + D + '!$H:$H,' + WT_crit_(o) + ',' + D + '!$I:$I,">0")';
+}
+function WT_crit_(o) {
+  var D = WT_.DATA;
+  var s = D + '!$A:$A,' + (o.mon || '$B$2') + ',' +
     D + '!$B:$B,' + o.wk + ',' +
     D + '!$C:$C,' + (o.co || '"*"') + ',' +
     D + '!$D:$D,' + o.z + ',' +
@@ -475,7 +562,7 @@ function WT_s_(col, o) {
     if (o.mon) s += ',' + D + '!$G:$G,">="&IF(ISNUMBER($F$2),DAY($F$2),1),' + D + '!$G:$G,"<="&IF(ISNUMBER($H$2),DAY($H$2),31)';
     else s += ',' + D + '!$F:$F,">="&IF(ISNUMBER($F$2),$F$2,DATE(2000,1,1)),' + D + '!$F:$F,"<="&IF(ISNUMBER($H$2),$H$2,DATE(2100,1,1))';
   }
-  return s + ')';
+  return s;
 }
 
 /** Tables of one tracker: [{ title, cols: [{ h, f(zoneCrit, countryCrit), fmt, signed }], rows: [{ label, z?, g? }], monthFrom, width }] */
@@ -543,6 +630,24 @@ function WT_layout_(kind, model) {
     return [{ title: 'Zone-wise', cols: cols, rows: zoneRows, monthFrom: mf, width: 80 }];
   }
 
+  if (kind === 'xs') {
+    var XC = 'IF($J$2="Both","*",UPPER($J$2))';
+    WT_WEEKS_.forEach(function (w, i) {
+      cols.push({ h: wkHead(i, 'Cross-sell Rs L'), fmt: '#,##0.00', f: function (z) {
+        return 'IF(AND($B$2=' + CUR + ',' + (i * 7 + 1) + '>' + WT_.DATA + '!$Z$3),"",' + WT_s_('F', { wk: '"' + w + '"', z: z, co: XC }) + '/100000)'; } });
+    });
+    var xf = cols.length + 1;
+    var xo = function (z) { return { wk: WK, z: z, co: XC }; };
+    cols.push({ h: '=' + per + '&CHAR(10)&"Cross-sell Rs L"', fmt: '#,##0.00', f: function (z) { return WT_s_('F', xo(z)) + '/100000'; } });
+    cols.push({ h: '="Customers"', fmt: '#,##0', f: function (z) { return WT_cu_(xo(z)); } });
+    cols.push({ h: '="New dest zone"&CHAR(10)&"Rs L"', fmt: '#,##0.00', f: function (z) { return WT_s_('G', xo(z)) + '/100000'; } });
+    cols.push({ h: '="New dest circle"&CHAR(10)&"Rs L"', fmt: '#,##0.00', f: function (z) { return WT_s_('H', xo(z)) + '/100000'; } });
+    cols.push({ h: '="New product"&CHAR(10)&"(FTL/LTL) Rs L"', fmt: '#,##0.00', f: function (z) { return WT_s_('I', xo(z)) + '/100000'; } });
+    cols.push({ h: '="% of Total"&CHAR(10)&"Freight"', fmt: '0.0%', f: function (z) {
+      return 'IFERROR(' + WT_s_('F', xo(z)) + '/' + WT_s_('J', xo(z)) + ',0)'; } });
+    return [{ title: 'Week on week, zone-wise', cols: cols, rows: zoneRows, monthFrom: xf, width: 96 }];
+  }
+
   // nbd
   WT_WEEKS_.forEach(function (w, i) {
     // a week that has not started yet in the ongoing month stays blank (not 0)
@@ -564,4 +669,187 @@ function WT_layout_(kind, model) {
 function WT_fit_(sh, rows, cols) {
   if (sh.getMaxRows() < rows) sh.insertRowsAfter(sh.getMaxRows(), rows - sh.getMaxRows());
   if (sh.getMaxColumns() < cols) sh.insertColumnsAfter(sh.getMaxColumns(), cols - sh.getMaxColumns());
+}
+
+
+/* ================================ upscaling and downscaling ================================ */
+/*
+ * Up / down needs one comparison per customer, so the sheet cannot do it with formulas. The engine
+ * keeps Total Freight per consignor, booking zone, company and day for the last 4 months in the hidden
+ * "data" tab, and the tables are written as values. When the reader changes Month, Week, Date or
+ * Company, an edit trigger on that sheet (installed by Refresh now / Turn on) works the tables out again.
+ *
+ *   Weekly:  the picked week vs the week before, same number of days (W1 is compared with W4 of the
+ *            last month). Week "All" = the latest complete week of the month.
+ *   Monthly: the month vs the last month, same days (the ongoing month runs to the last data day).
+ *   Dates:   Date from / Date to replace the week: the Weekly table compares those days with the same
+ *            number of days just before, the Monthly table with the same dates one month earlier.
+ * Customer = consignor in a booking zone. Upscale / Downscale = Total Freight up / down; a change under
+ * Rs 500 or 0.05% is flat. New = nothing in the earlier period. Lost = nothing in this period.
+ */
+function WT_writeUdData_(ss, model) {
+  var d = ss.getSheetByName(WT_.DATA) || ss.insertSheet(WT_.DATA);
+  var vals = [['Consignor', 'Zone', 'Company', 'Date', 'Total Freight (Rs)']].concat(model.ud);
+  d.clear();
+  WT_fit_(d, vals.length + 1, 26);
+  d.getRange(1, 1, vals.length, 4).setNumberFormat('@');
+  d.getRange(1, 1, vals.length, 5).setValues(vals);
+  d.getRange('Y1:Y8').setValues([['Ongoing month'], ['Last month'], ['Last data day (ongoing month)'], ['Days in ongoing month'],
+    ['Days in last month'], ['Data up to'], ['Zones'], ['Month number']]);
+  d.getRange('Z1:Z8').setNumberFormat('@').setValues([[model.cur], [model.prev], [String(model.cutDay)], [String(model.curDays)],
+    [String(model.prevDays)], [model.lastDay], [model.zones.join('|')], [String(model.curI)]]);
+  if (!d.isSheetHidden()) d.hideSheet();
+}
+
+function WT_udMeta_(model) {
+  return { cur: model.cur, prev: model.prev, curI: model.curI, cutDay: model.cutDay, lastDay: model.lastDay, zones: model.zones };
+}
+
+/** Month / Week / Company / dates as picked on the sheet; dates as yyyy-mm-dd. */
+function WT_udPick_(pick, ss) {
+  var iso = function (v) {
+    if (!(v instanceof Date)) return '';
+    if (typeof Utilities !== 'undefined') return Utilities.formatDate(v, ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+    return v.getFullYear() + '-' + ('0' + (v.getMonth() + 1)).slice(-2) + '-' + ('0' + v.getDate()).slice(-2);
+  };
+  return { m: pick.m, w: pick.w, c: pick.c, from: iso(pick.from), to: iso(pick.to) };
+}
+
+/** Edit trigger on the Upscaling and Downscaling sheet: a filter changed, work the tables out again. */
+function weeklyTrackersUdEdit(e) {
+  var rg = e && e.range;
+  if (!rg || rg.getRow() > 2 || rg.getLastRow() < 2) return;
+  var sh = rg.getSheet();
+  if (sh.getName() !== WT_.TAB) return;
+  var ss = sh.getParent();
+  if (ss.getId() !== WT_.SHEETS.ud.id) return;
+  var d = ss.getSheetByName(WT_.DATA);
+  if (!d || d.getLastRow() < 2) return;
+  var z = d.getRange('Z1:Z8').getDisplayValues().map(function (x) { return x[0]; });
+  var meta = { cur: z[0], prev: z[1], cutDay: +z[2], lastDay: z[5], zones: z[6] ? z[6].split('|') : [], curI: +z[7] };
+  var rows = d.getRange(2, 1, d.getLastRow() - 1, 5).getValues();
+  var top = sh.getRange('A2:J2'), disp = top.getDisplayValues()[0], raw = top.getValues()[0];
+  var pick = {
+    m: disp[1] === meta.prev ? meta.prev : meta.cur,
+    w: /^(All|W[1-5])$/.test(disp[3]) ? disp[3] : 'All',
+    c: /^(Parivahan|Express|Both)$/.test(disp[9]) ? disp[9] : 'Both',
+    from: raw[5] instanceof Date ? raw[5] : '', to: raw[7] instanceof Date ? raw[7] : ''
+  };
+  var tables = WT_udTables_(rows, meta, WT_udPick_(pick, ss));
+  sh.getRange(4, 1, sh.getMaxRows() - 3, sh.getMaxColumns()).clear();
+  WT_paint_(sh, tables);
+  SpreadsheetApp.flush();
+}
+
+/** The edit trigger for the Upscaling and Downscaling sheet, once. */
+function WT_ensureUdTrigger_() {
+  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'weeklyTrackersUdEdit'; });
+  if (!has) ScriptApp.newTrigger('weeklyTrackersUdEdit').forSpreadsheet(WT_.SHEETS.ud.id).onEdit().create();
+}
+
+function WT_iso_(y, m0, d) {
+  var t = new Date(Date.UTC(y, m0, d));
+  return t.toISOString().slice(0, 10);
+}
+function WT_addD_(iso, n) { return WT_iso_(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n); }
+function WT_days_(a, b) { return Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 864e5) + 1; }
+function WT_mdate_(mi, day) { return WT_iso_(Math.floor(mi / 12), mi % 12, Math.min(day, WT_daysIn_(mi))); }
+/** Same date one month earlier (31 Oct -> 30 Sep). */
+function WT_backMonth_(iso) { return WT_mdate_(WT_mi_(iso) - 1, +iso.slice(8, 10)); }
+/** "22-28 Oct" or "30 Oct-02 Nov". */
+function WT_span_(a, b) {
+  var mo = function (iso) { return WT_MON_[+iso.slice(5, 7) - 1]; };
+  if (a === b) return +a.slice(8, 10) + ' ' + mo(a);
+  if (a.slice(0, 7) === b.slice(0, 7)) return +a.slice(8, 10) + '-' + +b.slice(8, 10) + ' ' + mo(a);
+  return +a.slice(8, 10) + ' ' + mo(a) + '-' + +b.slice(8, 10) + ' ' + mo(b);
+}
+
+/** rows: [consignor, zone, company, yyyy-mm-dd, Total Freight Rs]. Returns the Weekly and Monthly tables. */
+function WT_udTables_(rows, meta, pick) {
+  var curI = meta.curI, mi = pick.m === meta.prev ? curI - 1 : curI;
+  var D = mi === curI ? meta.cutDay : WT_daysIn_(mi);
+  var co = pick.c && pick.c !== 'Both' ? pick.c.toUpperCase() : '';
+  var wkTitle, wk, mo;
+
+  if (pick.from || pick.to) {
+    var a = pick.from || WT_mdate_(mi, 1), b = pick.to || WT_mdate_(mi, D);
+    if (a > b) { var t = a; a = b; b = t; }
+    if (b > meta.lastDay) b = meta.lastDay;
+    var n = WT_days_(a, b);
+    var pa = WT_addD_(a, -n), pb = WT_addD_(a, -1);
+    wk = { a: a, b: b, pa: pa, pb: pb };
+    wkTitle = 'Dates · ' + WT_span_(a, b) + ' vs ' + WT_span_(pa, pb) + ' (same number of days before)';
+    mo = { a: a, b: b, pa: WT_backMonth_(a), pb: WT_backMonth_(b) };
+    mo.title = 'Monthly · ' + WT_span_(a, b) + ' vs ' + WT_span_(mo.pa, mo.pb) + ' (same dates last month)';
+  } else {
+    var wi = pick.w === 'All' ? WT_udLastWeek_(mi, D) : WT_WEEKS_.indexOf(pick.w);
+    var s = wi * 7 + 1, e = wi < 4 ? s + 6 : WT_daysIn_(mi);
+    var label = WT_WEEKS_[wi] + ' (' + s + '-' + Math.min(e, WT_daysIn_(mi)) + ' ' + WT_MON_[mi % 12] + ')';
+    if (s > D) {
+      wk = null;
+      wkTitle = 'Weekly · ' + label + ' has not started yet';
+    } else {
+      var wa = WT_mdate_(mi, s), wb = WT_mdate_(mi, Math.min(e, D)), len = WT_days_(wa, wb);
+      var ps = wi > 0 ? WT_mdate_(mi, s - 7) : WT_mdate_(mi - 1, 22);
+      var pw = wi > 0 ? WT_WEEKS_[wi - 1] : WT_WEEKS_[3];
+      wk = { a: wa, b: wb, pa: ps, pb: WT_addD_(ps, len - 1) };
+      wkTitle = 'Weekly · ' + WT_span_(wa, wb) + ' (' + WT_WEEKS_[wi] + ') vs ' + WT_span_(wk.pa, wk.pb) + ' (' + pw + ')';
+    }
+    mo = { a: WT_mdate_(mi, 1), b: WT_mdate_(mi, D), pa: WT_mdate_(mi - 1, 1), pb: WT_mdate_(mi - 1, Math.min(D, WT_daysIn_(mi - 1))) };
+    mo.title = 'Monthly · ' + WT_mlab_(mi) + ' (' + WT_span_(mo.a, mo.b) + ') vs ' + WT_mlab_(mi - 1) + ' (' + WT_span_(mo.pa, mo.pb) + ')';
+  }
+  return [WT_udTable_(rows, meta, co, wk, wkTitle), WT_udTable_(rows, meta, co, mo, mo.title)];
+}
+
+/** Week "All": the latest week that is complete in the data, else the week that is running. */
+function WT_udLastWeek_(mi, D) {
+  for (var i = 4; i >= 0; i--) {
+    var end = i < 4 ? i * 7 + 7 : WT_daysIn_(mi);
+    if (end <= D) return i;
+  }
+  return Math.min(4, Math.floor((D - 1) / 7));
+}
+
+var WT_UD_HEADS_ = ['Zone', 'Upscale\ncustomers', 'Upscale\nRs L (+)', 'Downscale\ncustomers', 'Downscale\nRs L (-)',
+  'New\ncustomers', 'New\nRs L', 'Lost\ncustomers', 'Lost\nRs L (-)', 'Revenue\nthis period Rs L', 'Revenue\nearlier period Rs L', 'Net change\nRs L'];
+
+function WT_udTable_(rows, meta, co, p, title) {
+  var cur = {}, prev = {};
+  if (p) rows.forEach(function (r) {
+    if (co && String(r[2]).toUpperCase() !== co) return;
+    var d = String(r[3]), k = r[0] + '\u0001' + r[1], v = Number(r[4]) || 0;
+    if (d >= p.a && d <= p.b) cur[k] = (cur[k] || 0) + v;
+    if (d >= p.pa && d <= p.pb) prev[k] = (prev[k] || 0) + v;
+  });
+  var zs = meta.zones.slice(), by = {};
+  var get = function (z) {
+    if (!by[z]) { by[z] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; if (zs.indexOf(z) < 0) zs.push(z); }
+    return by[z];
+  };
+  zs.forEach(get);
+  var seen = {};
+  Object.keys(cur).concat(Object.keys(prev)).forEach(function (k) {
+    if (seen[k]) return; seen[k] = 1;
+    var c = cur[k] || 0, b = prev[k] || 0, o = get(k.split('\u0001')[1]);
+    if (Math.abs(b) < 1e-9 && Math.abs(c) < 1e-9) return;
+    var dlt = c - b;
+    if (Math.abs(b) < 1e-9) { o[4]++; o[5] += c; }
+    else if (Math.abs(c) < 1e-9) { o[6]++; o[7] -= b; }
+    else if (Math.abs(dlt) < WT_.UD_FLAT_RS || Math.abs(dlt) / Math.abs(b) * 100 < WT_.UD_FLAT_PCT) { /* flat */ }
+    else if (dlt > 0) { o[0]++; o[1] += dlt; }
+    else { o[2]++; o[3] += dlt; }
+    o[8] += c; o[9] += b;
+  });
+  var tot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  zs.forEach(function (z) { by[z][10] = by[z][8] - by[z][9]; by[z].forEach(function (v, i) { tot[i] += v; }); });
+  var L = function (o) { return o.map(function (v, i) { return i % 2 === 0 && i < 8 ? v : Math.round(v / 1000) / 100; }); };
+  var fm = ['#,##0', '#,##0.00', '#,##0', '#,##0.00', '#,##0', '#,##0.00', '#,##0', '#,##0.00', '#,##0.00', '#,##0.00', '#,##0.00'];
+  var sg = [0, 'up', 0, 'up', 0, 0, 0, 'up', 0, 0, 'up'];
+  return {
+    title: title,
+    cols: WT_UD_HEADS_.map(function (h, i) { return { h: h, fmt: i ? fm[i - 1] : null, signed: i ? sg[i - 1] || null : null }; }),
+    rows: zs.map(function (z) { return { label: z }; }).concat([{ label: 'Total' }]),
+    data: zs.map(function (z) { return L(by[z]); }).concat([L(tot)]),
+    monthFrom: 10, width: 96
+  };
 }
