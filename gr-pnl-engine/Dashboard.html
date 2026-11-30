@@ -20756,12 +20756,25 @@ const esc=s=>(typeof escapeHtml==='function')?escapeHtml(s):String(s==null?'':s)
   });
 })();
 function thrOf(code){ const c=COUNTRIES.find(x=>x.code===code); return c?Number(App.settings[c.key]):null; }
+/* Destination Country fallback: when DESTCOUNTRY is blank / UNSPECIFIED (not in the master), the country is
+   taken from the destination name (DSR destcountry of every destination, Apr–Oct 26). Any other destination = INDIA. */
+const DEST_COUNTRY={
+  NEPAL:["ABHUKHAIRENI", "ADARSH NAGAR", "AMLEKHGANJ", "BAGLUNG", "BAGMATI ZONE", "BALAJU", "BALUWATAR", "BANDIPUR", "BANEPA", "BANKA", "BANKEY", "BANSGADHI", "BARA", "BARAHATHAWA", "BARDGHAT", "BARDHIAH", "BARDIVASH", "BARDIYA", "BARGACHHI", "BASANTAPUR", "BHAIRAHAWA", "BHAIRAWA-CUSTOM", "BHAKTAPUR", "BHARATPUR (NP)", "BHATBHATENI", "BIRATNAGAR", "BIRATNAGAR TO", "BIRENDRA NAGAR", "BIRGUNJ", "BIRGUNJ TO", "BIRPUR NEPAL", "BIRTAMODE", "BUTWAL", "CHABAHIL", "CHANDRAUTA", "CHHATAPIPRA", "CHITWAN", "CHITWOR-NP", "CHORNI", "DAMAK", "DAMAULI", "DAMKAULI", "DANG", "DANG (BARHNI)", "DHADING (NP)", "DHALKEBAR", "DHALKEWARE", "DHANGADHI", "DHANGURHI-BHANSAR", "DHANGURI", "DHANUSHA", "DHARAN", "DUHABI", "DUMKIBAS", "GAINDAKOT", "GAIRIDHARA", "GALESHWAR", "GANDAKI", "GARUDA", "GAURADAHA", "GAUSHALA", "GHANTAGHAR", "GHORAHI", "GORKHA", "GULARIYA", "GULMI", "HARIYON", "HATIYA", "HETAUDA", "HETAUDA TO", "ITAHARA", "ITAHARI", "JALESHWAR", "JALESHWAR (NP)", "JANAKPUR", "JANAKPUR DHAM", "JANAKPURDHAM", "JEETPUR", "JHAPA", "KAILALI", "KAKARBHITTA", "KAKARBHITTA WRONG", "KALANKI", "KAMALADI", "KANCHANPUR", "KAPILVASTU", "KAPILVASTU (BARHNI)", "KASKI", "KATHMANDU", "KATHMANDU TO", "KAVRE", "KHANAR", "KHANDBARI", "KOHALPUR", "KOTESHWOR", "KOTHIWAHA", "KRISHANA NAGAR", "KURINTAR", "LAHAN", "LALBANDI", "LALITPUR", "LIPANIMAL", "LUMBINI", "MADI", "MAHENDRANAGAR", "MAHOTTARI", "MAKWANPUR", "MALANGWA", "MECHI", "MECHI NAGAR", "MIRCHAIYA", "MORANG", "MUKUNDAPUR", "MUSTANG (N)", "NARAINGHAT", "NARAINGHAT TO", "NARAYAN GARH", "NARAYANI", "NAWALPARASI", "NAWALPUR", "NAXAL", "NEPALGANJ", "NUWAKOT", "PADSARI", "PALPA", "PANAUTI", "PANCHKHAL", "PARASI", "PARSA", "PARVANI PUR", "PARWANIPUR", "PATHARI", "POKHARIA", "POKHRA", "POKHRA TO", "RAHUGHAT", "RAMGADHWA", "RAMNAGAR-NEPAL", "RAMPUR-TOKNI", "RAUTAHAT", "ROLPA (NEPAL)", "RUPANDEHI", "SAMAKHUSI", "SAPTARI", "SARLAHI", "SHIVNAGAR", "SHREEPUR", "SIDDHARTHA NAGAR (NEPAL)", "SIMARA", "SIMRA", "SINDHUPAL CHOWK", "SIRAHA MIRCHAYA", "SIRHA", "SOLUKHUMBU", "SUNSARI", "SUNWAL (NP)", "SURKHET", "SYANGJA", "TANAHUN", "THAPATHALI-NP", "TILOTTAMA", "TRIPURESHWAR", "UDAYAPUR (NEPAL)"],
+  BHUTAN:["BAJO", "BHUMTHANG", "CHANGZAMTOG", "CHUKHA", "DAMSIBU", "DHAMDARA", "GELPHU", "GOMTU", "JIGMELING", "MONGAR", "NANGLAM", "NGANGLAM", "PARO", "PASAKHA", "PHODRANG", "PHUNTSHOLLING", "PUNAKHA", "PUNATSANGCHHU", "SAMDRUP JONGKHAR", "SAMTSE", "SARPANG", "THIMPU", "TRASHIGANG", "TRASHIYANGTSE", "TSIRANG", "WANGDUE"],
+  BANGLADESH:["BENAPOLE", "DHAKA", "GAZIPUR (BANGLADESH)", "HABIGANJ", "NARAYANGANJ", "SONAMOSJID"]
+};
+const DEST_COUNTRY_MAP=(()=>{ const m=new Map(); Object.keys(DEST_COUNTRY).forEach(c=>DEST_COUNTRY[c].forEach(n=>m.set(n,c))); return m; })();
+function thrOfKnown(code){ return COUNTRIES.some(x=>x.code===code); }
+function countryFromDest(name){ const n=String(name||'').replace(/\s+/g,' ').trim().toUpperCase(); return DEST_COUNTRY_MAP.get(n)||'INDIA'; }
 
 /* ---------- per-GR evaluation (cached on the row per threshold set) ---------- */
 function thrSig(){ return COUNTRIES.map(c=>App.settings[c.key]).join('|'); }
 function evalRow(r, sig){
   if(r._ftlSig===sig) return;
-  const code=String(r.destcountry||'').toUpperCase(), thr=thrOf(code);
+  let code=String(r.destcountry||'').replace(/\s+/g,' ').trim().toUpperCase();
+  r._ftlDerived=false;
+  if(!thrOfKnown(code)){ code=countryFromDest(r.destname); r._ftlDerived=true; }
+  const thr=thrOf(code);
   const total=Number(r.total)||0, gp=total-(Number(r.totalexpense)||0);
   const gpp=Math.abs(total)>1e-9?gp/total*100:0;
   r._ftlSig=sig; r._ftlC=thr==null?null:code; r._ftlGpp=gpp;
@@ -20794,12 +20807,12 @@ App.ftlThr=App.ftlThr||{ y:{expand:new Set(),levels:[],show:'ALL',page:1}, m:{ex
 const PAGE=60;
 
 /* ---------- rows ---------- */
-function yieldFtlRows(){ const sig=thrSig(); const rows=(getFilteredRows()||[]).filter(isFtl); rows.forEach(r=>evalRow(r,sig)); return rows; }
+function yieldFtlRows(){ const sig=thrSig(); const rows=(getFilteredRows()||[]).filter(isFtl); rows.forEach(r=>evalRow(r,sig)); App.ftlThr.derivedAny=rows.some(r=>r._ftlDerived); return rows; }
 function momFtlRows(){
   const sig=thrSig(), f=Object.assign({},App.filters,{globalMonth:''});
   const cap=(typeof momCompareCap==='function')?momCompareCap(App.baseMonth,App.compMonth):31;
   const rows=filterRowsCached(f).filter(r=>isFtl(r)&&(r.monthKey===App.baseMonth||r.monthKey===App.compMonth)&&(!r.grdt||!r.grdt.getDate||r.grdt.getDate()<=cap));
-  rows.forEach(r=>evalRow(r,sig)); return rows;
+  rows.forEach(r=>evalRow(r,sig)); App.ftlThr.derivedAny=rows.some(r=>r._ftlDerived); return rows;
 }
 function hierDefs(){ return (window.V12_HIER||YIELD_HIER); }
 
@@ -20875,9 +20888,10 @@ function noteHtml(rows, loadtypeOk){
   const msgs=[];
   if(!loadtypeOk) msgs.push('FTL is not selected in the Load Type slicer, so there are no FTL GRs to count. Switch FTL on.');
   const other=rows.filter(r=>!r._ftlC).length;
-  if(rows.length && other===rows.length) msgs.push('No FTL GR here has a Destination Country of INDIA / NEPAL / BANGLADESH / BHUTAN. If the master has no DESTCOUNTRY column yet, add it in COLUMN_CONFIG (Final_Include = YES) from the DSR.');
-  else if(other) msgs.push(`${fCount(other)} FTL GR${other>1?'s have':' has'} a blank / other Destination Country and ${other>1?'are':'is'} not counted.`);
-  return msgs.length?`<div class="panel-sub" style="background:var(--amber-bg,#fdf3e0);color:#6b4a06;border-radius:6px;padding:7px 10px;margin:8px 0 0;">${msgs.map(esc).join('<br>')}</div>`:'';
+  const der=rows.filter(r=>r._ftlDerived).length;
+  if(der) msgs.push(`${fCount(der)} of ${fCount(rows.length)} FTL GRs have no Destination Country in the master, so their country is taken from the destination name (e.g. BIRGUNJ = Nepal, PHUNTSHOLLING = Bhutan, DHAKA = Bangladesh, others = Domestic). Add DESTCOUNTRY to the master (COLUMN_CONFIG, Final_Include = YES) to use the DSR value.`);
+  if(other) msgs.push(`${fCount(other)} FTL GR${other>1?'s have':' has'} a blank / other Destination Country and ${other>1?'are':'is'} not counted.`);
+  return msgs.length?`<div class="ftl-thr-note" style="display:block;font-size:12px;background:var(--amber-bg,#fdf3e0);color:#6b4a06;border-radius:6px;padding:7px 10px;margin:8px 0 0;">${msgs.map(esc).join('<br>')}</div>`:'';
 }
 function card(title, valueHtml, sub, foot, cat){
   const c=(typeof KPI_CARD_CATS!=='undefined'&&KPI_CARD_CATS[cat])||{border:'#c0392b',text:'var(--red)'};
@@ -20919,8 +20933,7 @@ window.exportFtlThreshold=exportExcel;
 /* ===================== YIELD ANALYSIS ===================== */
 function ensureYieldPanel(){
   let p=document.getElementById('ftlThrYieldPanel'); if(p) return p;
-  const anchor=document.getElementById('yieldPanel')||document.getElementById('kpiGridYield')?.closest('.panel');
-  if(!anchor) return null;
+  const host=document.getElementById('page-yield'); if(!host) return null;
   p=document.createElement('div'); p.className='panel report-panel'; p.id='ftlThrYieldPanel';
   p.innerHTML=`<div class="panel-head"><div><h2>FTL GRs below GP% threshold</h2><div class="panel-sub" id="ftlThrYSub"></div></div>
     <button class="btn btn-sm btn-outline" onclick="openFocusMode('ftlThrYieldPanel')" title="Focus this table full-screen">⛶ Focus</button>
@@ -20928,12 +20941,14 @@ function ensureYieldPanel(){
     <div class="kpi-grid ftl-thr-kpis" id="ftlThrYKpis"></div><div id="ftlThrYNote"></div>
     <div class="report-actions"><button class="btn btn-sm btn-outline" onclick="exportFtlThreshold('y')" title="Table as shown + list of every below-threshold FTL GR">Download Excel</button></div>
     <div class="table-scroll" id="ftlThrYWrap"></div><div id="ftlThrYPager"></div>`;
-  anchor.parentNode.insertBefore(p,anchor);
+  host.appendChild(p);
+  new MutationObserver(()=>{ if(p.parentNode===host && host.lastElementChild!==p) host.appendChild(p); }).observe(host,{childList:true});   /* stays the last table of the page */
   p.querySelector('#ftlThrYShow').onchange=e=>{ App.ftlThr.y.show=e.target.value; App.ftlThr.y.page=1; renderYield(); };
   return p;
 }
 function renderYield(){
   const p=ensureYieldPanel(); if(!p) return;
+  if(p.parentNode.lastElementChild!==p) p.parentNode.appendChild(p);   /* always the last table of the page */
   const st=App.ftlThr.y, rows=yieldFtlRows(), ltOk=(App.filters.loadtype||[]).includes('FTL');
   wireHierSelector('ftlThrYH',st,renderYield);
   const gt=aggRows(rows);
@@ -20969,7 +20984,7 @@ function renderYield(){
 function wireGrClicks(wrap,levels,months){
   wrap.querySelectorAll('td[data-ftlgr]').forEach(td=>td.onclick=e=>{
     e.stopPropagation(); const raw=td.dataset.ftlgr; const vals=raw?raw.split(SEP):[];
-    const f=filtersOf(levels,vals); f.loadtype='FTL'; if(td.dataset.ftlc) f.destcountry=td.dataset.ftlc;
+    const f=filtersOf(levels,vals); f.loadtype='FTL'; if(td.dataset.ftlc&&!App.ftlThr.derivedAny) f.destcountry=td.dataset.ftlc;
     if(window.openDirectGr) openDirectGr(f, months||null, 'FTL GP% threshold');
   });
 }
@@ -20978,8 +20993,7 @@ function wireGrClicks(wrap,levels,months){
 function pairOf(rows){ const b=[],c=[]; for(const r of rows){ if(r.monthKey===App.baseMonth) b.push(r); if(r.monthKey===App.compMonth) c.push(r); } return {b:aggRows(b),c:aggRows(c)}; }
 function ensureMomPanel(){
   let p=document.getElementById('ftlThrMomPanel'); if(p) return p;
-  const anchor=document.getElementById('momPanel')||document.getElementById('kpiGrid')?.closest('.panel');
-  if(!anchor) return null;
+  const host=document.getElementById('momContent')||document.getElementById('page-mom'); if(!host) return null;
   p=document.createElement('div'); p.className='panel report-panel'; p.id='ftlThrMomPanel';
   p.innerHTML=`<div class="panel-head"><div><h2>FTL GRs below GP% threshold — Base vs Comparison</h2><div class="panel-sub" id="ftlThrMSub"></div></div>
     <button class="btn btn-sm btn-outline" onclick="openFocusMode('ftlThrMomPanel')" title="Focus this table full-screen">⛶ Focus</button>
@@ -20987,13 +21001,15 @@ function ensureMomPanel(){
     <div class="kpi-grid ftl-thr-kpis" id="ftlThrMKpis"></div><div id="ftlThrMNote"></div>
     <div class="report-actions"><button class="btn btn-sm btn-outline" onclick="exportFtlThreshold('m')" title="Table as shown + list of every below-threshold FTL GR of both months">Download Excel</button></div>
     <div class="table-scroll" id="ftlThrMWrap"></div><div id="ftlThrMPager"></div>`;
-  anchor.parentNode.insertBefore(p,anchor);
+  host.appendChild(p);
+  new MutationObserver(()=>{ if(p.parentNode===host && host.lastElementChild!==p) host.appendChild(p); }).observe(host,{childList:true});   /* stays the last table of the page */
   p.querySelector('#ftlThrMShow').onchange=e=>{ App.ftlThr.m.show=e.target.value; App.ftlThr.m.page=1; renderMom(); };
   return p;
 }
 function renderMom(){
   if(!App.baseMonth||!App.compMonth) return;
   const p=ensureMomPanel(); if(!p) return;
+  if(p.parentNode.lastElementChild!==p) p.parentNode.appendChild(p);
   const st=App.ftlThr.m, rows=momFtlRows(), ltOk=(App.filters.loadtype||[]).includes('FTL');
   const B=monthLabelOf(App.baseMonth), C=monthLabelOf(App.compMonth);
   wireHierSelector('ftlThrMH',st,renderMom);
@@ -21037,7 +21053,7 @@ function renderMom(){
     if(st.expand.has(k)) [...st.expand].filter(x=>x===k||x.startsWith(k+SEP)).forEach(x=>st.expand.delete(x)); else st.expand.add(k); renderMom(); });
   wrap.querySelectorAll('td[data-ftlgr]').forEach(td=>td.onclick=e=>{
     e.stopPropagation(); const raw=td.dataset.ftlgr, vals=raw?raw.split(SEP):[];
-    const f=filtersOf(d.levels,vals); f.loadtype='FTL'; if(td.dataset.ftlc) f.destcountry=td.dataset.ftlc;
+    const f=filtersOf(d.levels,vals); f.loadtype='FTL'; if(td.dataset.ftlc&&!App.ftlThr.derivedAny) f.destcountry=td.dataset.ftlc;
     if(window.openDirectGr) openDirectGr(f,[td.dataset.ftlm==='b'?App.baseMonth:App.compMonth],'FTL GP% threshold');
   });
   document.getElementById('ftlThrMPager').innerHTML=pagerHtml(st,total,'data-ftlmp');
