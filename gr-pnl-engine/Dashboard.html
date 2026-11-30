@@ -432,12 +432,18 @@ tfoot td.am-cell{background:#fdf3d0}
 window.GRDataVer = window.GRDataVer || 0;
 window.GRLazy = (function(){
   const MARGIN = 500, pend = new Map();
+  /* speed: every panel asked about stays watched, so "is it near the screen?" is read from the last observer
+     report instead of measuring the page (each measure right after a table was drawn made the browser lay out
+     the whole page again: about 1 s per click on Yield Analysis) */
+  const seen = new WeakMap();
   const io = ('IntersectionObserver' in window) ? new IntersectionObserver(es=>{
-    for (const e of es){ if (!e.isIntersecting) continue; const fn = pend.get(e.target); if (!fn) continue;
-      pend.delete(e.target); io.unobserve(e.target); e.target.classList.remove('lazy-wait');
+    for (const e of es){ seen.set(e.target, e.isIntersecting); if (!e.isIntersecting) continue; const fn = pend.get(e.target); if (!fn) continue;
+      pend.delete(e.target); e.target.classList.remove('lazy-wait');
       try{ fn(); }catch(x){ console.error('Lazy draw', x); } }
   }, { rootMargin: MARGIN+'px 0px' }) : null;
   function near(el){
+    if (io && seen.has(el)) return seen.get(el);                   /* known from the observer: no page measure */
+    if (io) io.observe(el);
     if (el.offsetParent===null) return false;                       /* page not shown */
     const r = el.getBoundingClientRect();
     return r.bottom > -MARGIN && r.top < (innerHeight||800) + MARGIN;
@@ -446,14 +452,14 @@ window.GRLazy = (function(){
     /* true = not drawn now (it will draw when it comes near the screen); false = draw now */
     defer(el, fn){
       if (!io || !el) return false;
-      if (near(el)){ if (pend.has(el)){ pend.delete(el); io.unobserve(el); el.classList.remove('lazy-wait'); } return false; }
+      if (near(el)){ if (pend.has(el)){ pend.delete(el); el.classList.remove('lazy-wait'); } return false; }
       pend.set(el, fn); el.classList.add('lazy-wait'); io.observe(el);
       return true;
     },
     /* same for a group of tables drawn together: drawn now if any of them is near the screen, else when the first one comes near */
     deferAll(els, fn){
       els = (els||[]).filter(Boolean); if (!io || !els.length) return false;
-      const drop = ()=>els.forEach(e=>{ if (pend.has(e)){ pend.delete(e); io.unobserve(e); e.classList.remove('lazy-wait'); } });
+      const drop = ()=>els.forEach(e=>{ if (pend.has(e)){ pend.delete(e); e.classList.remove('lazy-wait'); } });
       if (els.some(near)){ drop(); return false; }
       const once = ()=>{ drop(); fn(); };
       els.forEach(e=>{ pend.set(e, once); e.classList.add('lazy-wait'); io.observe(e); });
@@ -463,7 +469,7 @@ window.GRLazy = (function(){
     run(el, fn){ const p = el && el.closest ? (el.closest('.panel')||el) : null; if (!p || !this.defer(p, ()=>{ try{ fn(); }catch(x){ console.error('Lazy draw', x); } })) fn(); },
     pending(){ return pend.size; },
     /* draw everything that is waiting (used before a download / print, so files never miss a table) */
-    flush(){ const fns=new Set(pend.values()); pend.forEach((f,e)=>{ io.unobserve(e); e.classList.remove('lazy-wait'); }); pend.clear(); fns.forEach(f=>{ try{ f(); }catch(x){ console.error('Lazy draw', x); } }); }
+    flush(){ const fns=new Set(pend.values()); pend.forEach((f,e)=>{ e.classList.remove('lazy-wait'); }); pend.clear(); fns.forEach(f=>{ try{ f(); }catch(x){ console.error('Lazy draw', x); } }); }
   };
 })();
 /* a download / export / print click draws the waiting tables first (capture phase = before the button's own handler) */
@@ -17863,7 +17869,9 @@ function chg(k,a,b,cls){ /* b = current, a = previous */
 const mlab=k=>{ const p=k.split('-'); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1]-1]+'-'+p[0].slice(2); };
 function noMonthFilter(){ const f={...App.filters,globalMonth:'',dateFrom:null,dateTo:null}; return filterRowsCached(f); }
 function monthsIn(rows){ return [...new Set(rows.map(r=>r.monthKey))].sort(); }
-function lastDay(rows,mk){ let d=0; for(const r of rows) if(r.monthKey===mk&&r.grdt){ const x=r.grdt.getDate(); if(x>d) d=x; } return d; }
+/* speed: one pass gives the last GR day of every month (was one full pass per month asked, many per render) */
+const __lastDays=new WeakMap();
+function lastDay(rows,mk){ let m=__lastDays.get(rows); if(!m||m.n!==rows.length){ m=new Map(); m.n=rows.length; for(const r of rows) if(r.monthKey&&r.grdt){ const x=r.grdt.getDate(); if(x>(m.get(r.monthKey)||0)) m.set(r.monthKey,x); } __lastDays.set(rows,m); } return m.get(mk)||0; }
 function dim(mk){ const [y,m]=mk.split('-').map(Number); return new Date(y,m,0).getDate(); }
 function isComplete(rows,mk){ return lastDay(rows,mk)>=dim(mk); }
 function anchorMonth(rows,page){
@@ -19397,7 +19405,7 @@ function hierPop(p,pg,btn){
   pop.classList.add('on');
 }
 /* keep the NBD panel as the last table of its page */
-function toEnd(p){ const sec=p&&p.parentNode; if(!sec) return; const kids=[...sec.children].filter(x=>x!==p&&x.classList&&x.classList.contains('panel')&&x.offsetParent!==null); const last=kids[kids.length-1]; if(last && (last.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_PRECEDING)) last.after(p); }
+function toEnd(p){ const sec=p&&p.parentNode; if(!sec) return; const kids=[...sec.children].filter(x=>x!==p&&x.classList&&x.classList.contains('panel')&&!/^ftlThr/.test(x.id||'')&&x.offsetParent!==null);   /* the FTL GP% threshold table stays the very last one (it moves itself there); NBD goes just before it, so the two never swap */ const last=kids[kids.length-1]; if(last && (last.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_PRECEDING)) last.after(p); }
 /* two-row sticky header (second row below the first) + frozen level columns on the left */
 function fixHead(wrap){ const t=wrap&&(wrap.tagName==='TABLE'?wrap:wrap.querySelector('table')); if(!t||!t.tHead) return; let top=0;
   /* each header row sticks just below the one above it; a lower row's first cell is not a frozen left column */
@@ -19502,8 +19510,11 @@ function renderYield_(){
   const numCells=(a,f)=>{ const gf=Object.assign({},tagF,f); let s=COLS.map((c,i)=>cell(i?'':'nbd-gs',c[2](a),c[3]?Object.assign({},gf,c[3]):gf)).join('');
     for(const x of xm) s+=`<td class="nbd-a">${GRMeas.fmt(x[0],GRMeas.val(x[0],a.x))}</td>`; return s; };
   const fOf=path=>{ const f={}; path.forEach((v,i)=>{ f[defs[i][0]]=v; }); return f; };
+  /* speed: the page shows the first rows only (a 3,000-row table is ~37,000 page elements and made every click on
+     Yield Analysis slow); "Show more" adds rows, Excel / PDF still get every row */
+  const SHOWN=window.__xmFullExport?out.length:Math.min(out.length,st.show||NBD_STEP);
   let body='';
-  for(const o of out){
+  for(const o of out.slice(0,SHOWN)){
     let hc='';
     for(let i=0;i<L;i++){
       if(i<=o.d){ const v=o.path[i]; hc+=`<td class="hier" title="${esc(v)}">${esc(v)}${o.sub&&i===o.d?' Total':''}</td>`; }
@@ -19516,8 +19527,12 @@ function renderYield_(){
     +COLS.map((c,i)=>`<th class="${i?'':'nbd-gs'}">${esc(c[1])}${c[0]==='n'||c[0]==='w'?'':u}</th>`).join('')+xm.map(x=>`<th class="nbd-ha"${GRMeas.tip[x[0]]?` title="${esc(GRMeas.tip[x[0]])}"`:''}>${GRMeas.head(x[0])}</th>`).join('');
   wrap.innerHTML=`<table class="yield-table nbd-table" data-lv="${L}" style="min-width:${Math.max(1100,L*150+520+COLS.length*110+xm.length*110)}px"><thead><tr>${head}</tr></thead>
     <tbody>${body}</tbody><tfoot><tr><td class="hier">GRAND TOTAL</td>${'<td class="hier"></td>'.repeat(L-1)}<td></td><td></td><td></td>${numCells(T,{})}</tr></tfoot></table>
-    ${cap?`<div class="hy-more">Showing the first ${N(MAXR)} rows (largest freight first). Excel / PDF download has every row.</div>`:''}`;
+    ${SHOWN<out.length?`<div class="hy-more nbd-showmore">Showing ${N(SHOWN)} of ${N(out.length)}${cap?'+':''} rows (largest freight first). <button type="button" class="btn btn-sm btn-outline" data-nbd-more="${NBD_STEP}">Show ${N(Math.min(NBD_STEP,out.length-SHOWN))} more</button> <button type="button" class="btn btn-sm btn-outline" data-nbd-more="all">Show all</button> Excel / PDF download has every row.</div>`
+      :cap?`<div class="hy-more">Showing the first ${N(MAXR)} rows (largest freight first). Excel / PDF download has every row.</div>`:''}`;
 }
+const NBD_STEP=300;
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-nbd-more]'); if(!b) return; e.stopPropagation();
+  const st=ST.yield; st.show=b.dataset.nbdMore==='all'?Infinity:(st.show||NBD_STEP)+NBD_STEP; drawNbd('yield',true); },true);
 
 function renderMom(){
   const p=panelFor('mom'); if(!p) return; const st=ST.mom;
