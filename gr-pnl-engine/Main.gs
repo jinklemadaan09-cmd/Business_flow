@@ -40,6 +40,7 @@ function onOpen() {
     .addItem('Auto-refresh OFF (manual only)', 'autoRefreshOff')
     .addSubMenu(GRA_menu_(SpreadsheetApp.getUi()))
     .addSubMenu(CA_menu_(SpreadsheetApp.getUi()))
+    .addSubMenu(WT_menu_(SpreadsheetApp.getUi()))
     .addToUi();
 }
 
