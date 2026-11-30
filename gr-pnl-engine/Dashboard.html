@@ -18188,7 +18188,7 @@ const TABLES=[
   {id:'cust',title:'Top Customers',main:null}
 ];
 const ST={};
-['yield','mom'].forEach(pg=>TABLES.forEach(t=>{ ST[pg+t.id]={scope:'pan',dir:'top',top:10,by:'cngr',levels:[],meas:measOf(pg).map(m=>m[0]).filter(k=>!['am','avgSales','grpm','aos'].includes(k)),open:new Set()}; }));
+['yield','mom'].forEach(pg=>TABLES.forEach(t=>{ ST[pg+t.id]={scope:'pan',dir:'top',top:10,rank:'base',by:'cngr',levels:[],meas:measOf(pg).map(m=>m[0]).filter(k=>!['am','avgSales','grpm','aos'].includes(k)),open:new Set()}; }));
 const SEP='\u0001';
 
 /* ---------- data ---------- */
@@ -18202,17 +18202,20 @@ function rowsFor(pg){
 }
 function groupBy(rows,f){ const m=new Map(); for(const r of rows){ const k=r[f]==null||r[f]===''?'UNSPECIFIED':r[f]; let g=m.get(k); if(!g){ g=[]; m.set(k,g); } g.push(r); } return m; }
 const tf=rows=>{ let s=0; for(const r of rows) s+=r.total||0; return s; };
-/* groups of cur/prv rows by field, highest Total Freight (current / comparison month) first */
+/* ranking month for MoM: true = Base month (prv) Total Freight first, false = Comparison month (cur) */
+let RANK_BASE=false;
+const rankSort=(a,b)=>RANK_BASE?(tf(b.p)-tf(a.p)||tf(b.c)-tf(a.c)):(tf(b.c)-tf(a.c)||tf(b.p)-tf(a.p));
+/* groups of cur/prv rows by field, highest Total Freight of the ranking month first (Base or Comparison; Yield = current) */
 function split(cr,pr,f){
   const gc=groupBy(cr,f), gp=groupBy(pr,f);
-  return [...new Set([...gc.keys(),...gp.keys()])].map(k=>({k,c:gc.get(k)||[],p:gp.get(k)||[]})).map(e=>(e.v=tf(e.c),e)).sort((a,b)=>b.v-a.v||tf(b.p)-tf(a.p));
+  return [...new Set([...gc.keys(),...gp.keys()])].map(k=>({k,c:gc.get(k)||[],p:gp.get(k)||[]})).map(e=>(e.v=tf(e.c),e)).sort(rankSort);
 }
 function combos(cr,pr,fields){
   if (GRC.has(fields)) GRC.prep(cr.concat(pr), fields);
   const key=r=>fields.map(f=>r[f]==null||r[f]===''?'UNSPECIFIED':r[f]).join(SEP);
   const m=new Map(); const put=(r,w)=>{ const k=key(r); let g=m.get(k); if(!g){ g={vals:k.split(SEP),c:[],p:[]}; m.set(k,g); } g[w].push(r); };
   cr.forEach(r=>put(r,'c')); pr.forEach(r=>put(r,'p'));
-  return [...m.values()].map(e=>(e.v=tf(e.c),e)).sort((a,b)=>b.v-a.v||tf(b.p)-tf(a.p));
+  return [...m.values()].map(e=>(e.v=tf(e.c),e)).sort(rankSort);
 }
 
 /* ---------- rendering ---------- */
@@ -18233,6 +18236,7 @@ function controls(pg,t,st){
   const TB=st.dir==='bottom'?'Bottom':'Top';
   h+=pick('dir','Show: '+TB,[['top','Top'],['bottom','Bottom']]);
   h+=pick('top',TB+': '+(+st.top?st.top:'All'),[[5,TB+' 5'],[10,TB+' 10'],[20,TB+' 20'],[0,'All']]);
+  if (pg==='mom') h+=pick('rank','Rank on: '+(st.rank==='comp'?'Comparison month':'Base month'),[['base','Base month'],['comp','Comparison month']]);
   if (t.id==='cust') h+=pick('by','By: '+LL(st.by),BY.map(([f])=>[f,LL(f)]));
   const lv=levelOpts(t,st);
   h+=`<div class="yield-hier-select biz-hier"><button type="button" class="yield-hier-btn${st.levels.length?' active':''}">${st.levels.length?`Hierarchy Levels: ${st.levels.length} selected`:'Hierarchy Levels: + Drill'} <span>▾</span></button><div class="yield-hier-panel"><div class="yield-hier-help">Select one or more levels to display them as columns together. Clear selection to return to normal <b>+</b> drill mode.</div><div class="yield-hier-options">${lv.map(([f])=>`<label class="yield-hier-option"><input type="checkbox" value="${f}" data-lv="${f}"${st.levels.includes(f)?' checked':''}> <span>${esc(LL(f))}</span></label>`).join('')}</div><div class="yield-hier-actions"><button type="button" data-lvall>Select all</button><button type="button" data-lvclear>Clear / + Drill</button></div></div></div>`;
@@ -18257,7 +18261,8 @@ function build(p,pg,t,st,data){
   const mom=pg==='mom', main=mainField(t,st), meas=measOf(pg).filter(m=>st.meas.includes(m[0]));
   const lv=drillLevels(t,st), sel=st.levels.filter(f=>levelOpts(t,st).some(l=>l[0]===f));
   const cur=data.cur, prv=data.prv||[], top=Number(st.top)||0;
-  p.querySelector('[data-sub]').textContent=mom?`${mlab(data.B)} vs ${mlab(data.C)}`:'';
+  RANK_BASE=mom&&st.rank!=='comp';
+  p.querySelector('[data-sub]').textContent=mom?`${mlab(data.B)} vs ${mlab(data.C)} · ${st.dir==='bottom'?'Bottom':'Top'} by Total Freight of ${mlab(RANK_BASE?data.B:data.C)} (${RANK_BASE?'Base':'Comparison'} month)`:'';
   if (!cur.length&&!prv.length){ p.querySelector('[data-wrap]').innerHTML='<div class="rt-empty">No GRs in the current filter.</div>'; return; }
   const REG=[]; p.__gr=REG;
   const gr=(rows,l)=>{ if(!rows||!rows.length) return ''; REG.push(rows); return ` class="num-direct-drill" data-gr="${REG.length-1}"${l?` data-grl="${esc(l)}"`:''} title="Click to open these GRs"`; };
@@ -18266,8 +18271,9 @@ function build(p,pg,t,st,data){
     const b=A(pr), gb=gr(pr,mlab(data.B)), gc=gr(cr,mlab(data.C)), gv=gr(pr.concat(cr),mlab(data.B)+' + '+mlab(data.C)); return meas.map(m=>{ const x=m[2](b), y=m[2](a); return `<td${gb}>${fmt(m[0],x)}</td><td${gc}>${fmt(m[0],y)}</td><td${gv}>${vari(m[0],x,y)}</td>`; }).join(''); };
   const td=(v,btn)=>`<td class="l">${btn||''}${esc(v)}</td>`;
   /* rows of one block (all of Pan India, or one zone) */
-  /* Top N = highest Total Freight first; Bottom N = lowest first */
-  const pickEnts=list=>{ if(st.dir==='bottom') list=list.slice().reverse(); return top?list.slice(0,top):list; };
+  /* Top N = highest Total Freight of the ranking month first; Bottom N = lowest first */
+  /* Bottom skips names with no Total Freight in the ranking month (new or lost parties), so it lists the weakest billed ones */
+  const pickEnts=list=>{ if(st.dir==='bottom') list=list.filter(e=>Math.abs(tf(mom&&RANK_BASE?e.p:e.c))>1e-9).reverse(); return top?list.slice(0,top):list; };
   const blocks=st.scope==='zone'?split(cur,prv,'originzone').map(x=>({zone:short(x.k),c:x.c,p:x.p})):[{zone:null,c:cur,p:prv}];
   let lvCols=0, body='';
   if (sel.length){
