@@ -95,7 +95,8 @@ Code: [`gr-pnl-engine/DailyPlanActual.gs`](../gr-pnl-engine/DailyPlanActual.gs).
 
 | Tab | Content |
 |---|---|
-| Daily Plan vs Actual | Month filter (ongoing month and last month only) and Date filter, then two tables: zone wise and circle wise (each zone's circles, then its Zone total). All formulas, so a filter change updates at once. Do not type here. |
+| Daily Plan vs Actual | Month filter (ongoing month and last month only) and Date filter, then the zone wise table. All formulas, so a filter change updates at once. Do not type here. |
+| Circle wise | Same, circle wise (each zone's circles, then its Zone total), with its own Month and Date filters. No Planned Target or Gap from Planned Target here: Status compares with the Daily Target. |
 | Zone Circle Targets | Monthly target per zone and per circle (blue cells). A new month is filled in once: zones from the Targets tab, circles by their share of the zone in the 3 months before. Circle Sum / Check show if circles add up to the zone. |
 | Daily Plan | Planned target per zone per date, typed the day before (blue cells): one row per date, one column per zone, TOTAL adds up. Grey rows are Sundays and holidays. Circles have no daily plan. |
 | Holidays | Sundays of both months are listed by themselves. Type holidays (date and name) in the blue rows. |

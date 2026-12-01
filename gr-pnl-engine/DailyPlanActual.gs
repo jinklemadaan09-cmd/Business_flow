@@ -4,9 +4,10 @@
  * Daily Plan vs Actual, written into the "Sales Tracker" Google Sheet (same file as Concised Analysis).
  * Refreshed with Concised Analysis (every hour, and from the menu Concised Analysis > Update now).
  *
- *   Tab "Daily Plan vs Actual"   two tables, zone wise and circle wise. Month filter (ongoing month and
- *                                last month only) and Date filter. All numbers are formulas, so a filter
- *                                change updates the tables at once.
+ *   Tab "Daily Plan vs Actual"   zone wise table. Month filter (ongoing month and last month only) and
+ *                                Date filter. All numbers are formulas, so a filter change updates at once.
+ *   Tab "Circle wise"            same, circle wise (each zone's circles, then its Zone total), with its own
+ *                                filters. No planned target here: Status compares with the Daily Target.
  *   Tab "Zone Circle Targets"    monthly target per zone and per circle, typed by hand (blue cells).
  *   Tab "Daily Plan"             planned target per zone per date, typed one day before (blue cells):
  *                                one row per date, one column per zone. Circles have no plan.
@@ -28,6 +29,7 @@
 
 var DPA_ = {
   SHEET: 'Daily Plan vs Actual',
+  CIRCLE_SHEET: 'Circle wise',
   TARGETS: 'Zone Circle Targets',
   PLAN: 'Daily Plan',
   HOLIDAYS: 'Holidays',
@@ -55,17 +57,20 @@ function DPA_run_(ss, rows, today, zoneTargets) {
     plan: DPA_read_(ss, DPA_.PLAN, 0, 1),
     holidays: DPA_read_(ss, DPA_.HOLIDAYS, 3),
     zoneTargets: zoneTargets || {},
-    pick: DPA_readPick_(ss)
+    pick: DPA_readPick_(ss, DPA_.SHEET),
+    pickC: DPA_readPick_(ss, DPA_.CIRCLE_SHEET)
   };
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty(DPA_.PROP_DAY) !== today) inp.pick = null;   // new day: show the latest data day
+  if (props.getProperty(DPA_.PROP_DAY) !== today) { inp.pick = null; inp.pickC = null; }   // new day: show the latest data day
   var m = DPA_build_(rows, today, inp);
 
+  DPA_sheet_(ss, DPA_.SHEET); DPA_sheet_(ss, DPA_.CIRCLE_SHEET);   // the helper formulas point at both
   DPA_writeData_(ss, m);
   if (m.targets) DPA_writeTargets_(ss, m);
   if (m.plan) DPA_writePlan_(ss, m);
   if (m.holidays) DPA_writeHolidays_(ss, m);
-  DPA_paint_(ss, m);
+  DPA_paint_(ss, DPA_.CIRCLE_SHEET, 'Circle wise: Target vs Actual', m.pickC, m.circleView, m);
+  DPA_paint_(ss, DPA_.SHEET, 'Daily Plan vs Actual', m.pick, m.view, m);
   props.setProperty(DPA_.PROP_DAY, today);
   return 'Daily Plan vs Actual: updated.';
 }
@@ -79,8 +84,8 @@ function DPA_read_(ss, name, nCols, from1) {
   });
 }
 
-function DPA_readPick_(ss) {
-  var sh = ss.getSheetByName(DPA_.SHEET);
+function DPA_readPick_(ss, name) {
+  var sh = ss.getSheetByName(name);
   if (!sh || sh.getLastRow() < 4) return null;
   var v = sh.getRange('B4:D4').getValues()[0];
   return { m: String(v[0] || ''), d: v[2] instanceof Date ? DPA_isoOf_(v[2]) : '' };
@@ -123,8 +128,9 @@ function DPA_writeData_(ss, m) {
   sh.getRange(1, 7, m.months.length, 1).setNumberFormat('@');
   DPA_put_(sh, 1, 7, m.months.map(function (x) { return [x.label, x.start]; }), [1]);
   sh.getRange(1, 8, m.months.length, 1).setNumberFormat('dd-mm-yyyy');
-  sh.getRange('J1:K5').setValues(m.helpers);
+  sh.getRange(1, 10, m.helpers.length, 2).setValues(m.helpers);
   sh.getRange('K1:K3').setNumberFormat('dd-mm-yyyy');
+  sh.getRange('K6:K8').setNumberFormat('dd-mm-yyyy');
   if (!sh.isSheetHidden()) sh.hideSheet();
 }
 
@@ -207,21 +213,21 @@ function DPA_writeHolidays_(ss, m) {
   sh.setFrozenRows(1);
 }
 
-/** The report tab: rebuilt on every run, filters kept. */
-function DPA_paint_(ss, m) {
-  var sh = DPA_sheet_(ss, DPA_.SHEET), C = DPA_.COLORS, v = m.view, nc = 12;
+/** A report tab (zone wise or circle wise): rebuilt on every run, filters kept. */
+function DPA_paint_(ss, name, title, pick, v, m) {
+  var sh = DPA_sheet_(ss, name), C = DPA_.COLORS, L = v.layout, nc = L.nc;
   sh.clear();
   sh.clearConditionalFormatRules();
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
-  DPA_fit_(sh, v.rows.length + 2, nc);
+  DPA_fit_(sh, v.rows.length + 8, Math.max(nc, 12));
   sh.setHiddenGridlines(true);
 
-  sh.getRange('A1').setValue('Daily Plan vs Actual').setFontSize(16).setFontWeight('bold').setFontColor('#1F2937');
+  sh.getRange('A1').setValue(title).setFontSize(16).setFontWeight('bold').setFontColor('#1F2937');
   sh.getRange('A2').setValue(v.sub).setFontColor(C.sub);
   sh.getRange('B4').setNumberFormat('@');
-  sh.getRange('A4:H4').setValues([['Month', m.pick.m, 'Date', '', 'Working days in month', '', 'Working days left', '']]);
-  sh.getRange('D4').setValue(DPA_date_(m.pick.d)).setNumberFormat('dd-mmm-yy');
+  sh.getRange('A4:H4').setValues([['Month', pick.m, 'Date', '', 'Working days in month', '', 'Working days left', '']]);
+  sh.getRange('D4').setValue(DPA_date_(pick.d)).setNumberFormat('dd-mmm-yy');
   sh.getRange('F4').setFormula(v.wdMonth);
   sh.getRange('H4').setFormula(v.wdLeft);
   sh.getRange('I4').setFormula(v.warn).setFontColor(C.bad).setFontWeight('bold');
@@ -237,6 +243,7 @@ function DPA_paint_(ss, m) {
   sh.getRange('F4').setFontWeight('bold'); sh.getRange('H4').setFontWeight('bold');
 
   var r0 = 6, rules = [];
+  var ci = function (letter) { return letter.charCodeAt(0) - 64; };
   sh.getRange(r0, 1, v.rows.length, nc).setValues(v.rows);
   v.tables.forEach(function (t) {
     sh.getRange(r0 + t.title, 1).setFontWeight('bold').setFontSize(12).setFontColor(C.head);
@@ -244,44 +251,43 @@ function DPA_paint_(ss, m) {
     DPA_head_(sh.getRange(r0 + t.head, 1, 1, nc));
     sh.setRowHeight(r0 + t.head, 42);
     var first = r0 + t.first, n = t.last - t.first + 1;
+    var rg = function (letter) { return sh.getRange(first, ci(letter), n, 1); };
     DPA_grid_(sh.getRange(first, 1, n, nc));
-    sh.getRange(first, 3, n, nc - 2).setHorizontalAlignment('right');
-    sh.getRange(first, 12, n, 1).setHorizontalAlignment('left');
+    sh.getRange(first, 3, n, nc - 2).setHorizontalAlignment('right').setNumberFormat('#,##0.00;-#,##0.00;-');
     sh.getRange(first, 3, n, 2).setNumberFormat('#,##0.00');
-    sh.getRange(first, 5, n, 1).setNumberFormat('0.00%');
-    sh.getRange(first, 6, n, 6).setNumberFormat('#,##0.00;-#,##0.00;-');
-    sh.getRange(first, 7, n, 1).setFontColor(C.head);
-    sh.getRange(first, 8, n, 1).setFontWeight('bold');
-    sh.getRange(first, 9, n, 2).setNumberFormat('+#,##0.00;-#,##0.00;0.00');
-    sh.getRange(first, 11, n, 1).setFontWeight('bold');
+    rg(L.pct).setNumberFormat('0.00%');
+    rg(L.status).setHorizontalAlignment('left');
+    if (L.plan) rg(L.plan).setFontColor(C.head);
+    rg(L.achieved).setFontWeight('bold');
+    rg(L.drr).setFontWeight('bold');
+    L.gaps.forEach(function (g) { rg(g).setNumberFormat('+#,##0.00;-#,##0.00;0.00'); });
     if (t.merge) sh.getRange(r0 + t.head, 1, t.last - t.head + 1, 2).mergeAcross();
     t.zoneRows.forEach(function (i) { sh.getRange(r0 + i, 1, 1, nc).setBackground(C.zoneRow).setFontWeight('bold'); });
     t.circleRows.forEach(function (i) { sh.getRange(r0 + i, 1).setFontColor(C.sub).setFontSize(9); });
     sh.getRange(r0 + t.last, 1, 1, nc).setBackground(C.total).setFontWeight('bold');
 
-    var rg = function (col) { return sh.getRange(first, col, n, 1); };
-    var a = function (col) { return col + first; };
+    var a = function (letter) { return letter + first; };
     var add = function (f, range, font, bg) {
       var b = SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(f).setFontColor(font).setRanges([range]);
       if (bg) b.setBackground(bg);
       rules.push(b.build());
     };
-    ['I', 'J'].forEach(function (L, k) {
-      var r = rg(9 + k);
-      add('=AND(ISNUMBER(' + a(L) + '),' + a(L) + '<0)', r, C.bad, C.badBg);
-      add('=AND(ISNUMBER(' + a(L) + '),' + a(L) + '>=0)', r, C.good, C.goodBg);
+    L.gaps.forEach(function (g) {
+      add('=AND(ISNUMBER(' + a(g) + '),' + a(g) + '<0)', rg(g), C.bad, C.badBg);
+      add('=AND(ISNUMBER(' + a(g) + '),' + a(g) + '>=0)', rg(g), C.good, C.goodBg);
     });
-    add('=AND(ISNUMBER(' + a('K') + '),ISNUMBER(' + a('F') + '),' + a('K') + '>' + a('F') + ')', rg(11), C.bad, C.badBg);
-    add('=AND(ISNUMBER(' + a('K') + '),ISNUMBER(' + a('F') + '),' + a('K') + '<=' + a('F') + ')', rg(11), C.good, C.goodBg);
-    add('=ISNUMBER(SEARCH("Not achieved",' + a('L') + '))', rg(12), C.bad);
-    add('=ISNUMBER(SEARCH("Achieved",' + a('L') + '))', rg(12), C.good);
+    var K = a(L.drr), F = a(L.daily);
+    add('=AND(ISNUMBER(' + K + '),ISNUMBER(' + F + '),' + K + '>' + F + ')', rg(L.drr), C.bad, C.badBg);
+    add('=AND(ISNUMBER(' + K + '),ISNUMBER(' + F + '),' + K + '<=' + F + ')', rg(L.drr), C.good, C.goodBg);
+    add('=ISNUMBER(SEARCH("Not achieved",' + a(L.status) + '))', rg(L.status), C.bad);
+    add('=ISNUMBER(SEARCH("Achieved",' + a(L.status) + '))', rg(L.status), C.good);
   });
   sh.getRange(r0 + v.notes, 1, v.noteLines, 1).setFontColor(C.sub).setFontSize(9);
   sh.setConditionalFormatRules(rules);
   sh.setColumnWidth(1, 175); sh.setColumnWidth(2, 210);
-  sh.setColumnWidths(3, 9, 100); sh.setColumnWidth(12, 120);
+  sh.setColumnWidths(3, nc - 3, 100); sh.setColumnWidth(nc, 120);
   sh.setFrozenRows(4);
-  ss.setActiveSheet(sh);
+  if (name === DPA_.SHEET) ss.setActiveSheet(sh);
 }
 
 
@@ -347,13 +353,15 @@ function DPA_build_(rows, today, inp) {
   var lastDay = dataTo || DPA_addDay_(today, -1);
   while (lastDay > prev.start && (DPA_dow_(lastDay) === 0 || off[lastDay])) lastDay = DPA_addDay_(lastDay, -1);   // last working day
   var dflt = { m: labels[DPA_label_(lastDay)] ? DPA_label_(lastDay) : cur.label, d: lastDay < prev.start ? prev.start : lastDay };
-  var pick = inp.pick && labels[inp.pick.m] && inp.pick.d >= prev.start && inp.pick.d <= cur.end ? inp.pick : dflt;
+  var valid = function (pk) { return pk && labels[pk.m] && pk.d >= prev.start && pk.d <= cur.end ? pk : dflt; };
+  var pick = valid(inp.pick), pickC = valid(inp.pickC);
 
   return {
-    months: months, data: data, dataTo: dataTo, pick: pick, zones: zones, circles: circles,
+    months: months, data: data, dataTo: dataTo, pick: pick, pickC: pickC, zones: zones, circles: circles,
     targets: targets, plan: plan, holidays: hol.changed ? hol : null,
     helpers: DPA_helpers_(),
-    view: DPA_view_(zones, circles, dataTo)
+    view: DPA_view_(zones, dataTo),
+    circleView: DPA_circleView_(zones, circles, dataTo)
   };
 }
 
@@ -467,97 +475,128 @@ function DPA_plan_(raw, months, zones, off, txt) {
   return { head: ['Date', 'Day'].concat(zs).concat(['TOTAL']), rows: rows, offRows: offRows, monthStarts: monthStarts };
 }
 
-/** Hidden helper cells (data tab J1:K5), read by the report. */
+/** Hidden helper cells (data tab J1:K10): K1-K5 for the zone report, K6-K10 for the circle report. */
 function DPA_helpers_() {
-  var S = "'" + DPA_.SHEET + "'!", H = DPA_.HOLIDAYS + '!$A$2:$A';   // open-ended: a fixed end past the last row gives #REF!
-  return [
-    ['Month start', '=IFERROR(VLOOKUP(' + S + '$B$4,$G:$H,2,FALSE),"")'],
-    ['Month end', '=IF($K$1="","",EOMONTH($K$1,0))'],
-    ['Date', '=' + S + '$D$4'],
-    ['Working days in month', '=IF($K$1="","",NETWORKDAYS.INTL($K$1,$K$2,"0000001",' + H + '))'],
-    ['Working days left', '=IF(OR($K$1="",$K$3=""),"",MAX(0,NETWORKDAYS.INTL($K$3+1,$K$2,"0000001",' + H + ')))']
-  ];
+  var H = DPA_.HOLIDAYS + '!$A$2:$A';   // open-ended: a fixed end past the last row gives #REF!
+  var block = function (sheet, r) {
+    var S = "'" + sheet + "'!", k = function (i) { return '$K$' + (r + i); };
+    return [
+      ['Month start', '=IFERROR(VLOOKUP(' + S + '$B$4,$G:$H,2,FALSE),"")'],
+      ['Month end', '=IF(' + k(0) + '="","",EOMONTH(' + k(0) + ',0))'],
+      ['Date', '=' + S + '$D$4'],
+      ['Working days in month', '=IF(' + k(0) + '="","",NETWORKDAYS.INTL(' + k(0) + ',' + k(1) + ',"0000001",' + H + '))'],
+      ['Working days left', '=IF(OR(' + k(0) + '="",' + k(2) + '=""),"",MAX(0,NETWORKDAYS.INTL(' + k(2) + '+1,' + k(1) + ',"0000001",' + H + ')))']
+    ];
+  };
+  return block(DPA_.SHEET, 1).concat(block(DPA_.CIRCLE_SHEET, 6));
 }
 
-/** The report layout: rows of 12 cells (values and formulas), and where each table sits (0-based from row 6). */
-function DPA_view_(zones, circles, dataTo) {
-  var D = "'" + DPA_.DATA + "'!", T = "'" + DPA_.TARGETS + "'!", P = "'" + DPA_.PLAN + "'!";
-  var MS = D + '$K$1', DT = D + '$K$3', WDM = D + '$K$4', WDL = D + '$K$5', MON = '$B$4';
-  var R0 = 6, rows = [], tables = [];
-  var blank = function () { return ['', '', '', '', '', '', '', '', '', '', '', '']; };
-  var heads = function (first) {
-    return [first[0], first[1], 'Monthly Target', 'MTD Achieved', 'MTD %', 'Daily Target', 'Planned Target',
-      '="Achieved ("&TEXT(' + DT + ',"d mmm")&")"', 'Gap from Daily Target', 'Gap from Planned Target', 'Daily Asking Rate', 'Status'];
-  };
-  // formulas for one row; c = circle name or '' for a zone row
-  var line = function (n, zoneRef, circleRef) {
-    var tc = circleRef ? ',' + T + '$B:$B,"Circle",' + T + '$D:$D,' + circleRef : ',' + T + '$B:$B,"Zone"';
-    var dc = circleRef ? ',' + D + '$C:$C,' + circleRef : '';
+/** Cell references of the helper block that starts at data tab row r. */
+function DPA_refs_(r) {
+  var D = "'" + DPA_.DATA + "'!", k = function (i) { return D + '$K$' + (r + i); };
+  return { D: D, MS: k(0), ME: k(1), DT: k(2), WDM: k(3), WDL: k(4), MON: '$B$4' };
+}
+
+function DPA_sub_(dataTo) {
+  var dd = dataTo ? +dataTo.slice(8, 10) + '-' + DPA_MON_[+dataTo.slice(5, 7) - 1] + '-' + dataTo.slice(2, 4) : '-';
+  return 'Rs in Lacs   |   Head Office excluded   |   Working days exclude Sundays and holidays   |   Data up to ' + dd;
+}
+function DPA_warn_(R) {
+  return '=IF(OR(' + R.DT + '="",' + R.MS + '=""),"",IF(OR(' + R.DT + '<' + R.MS + ',' + R.DT + '>' + R.ME + '),"Pick a date inside "&' + R.MON + ',""))';
+}
+var DPA_BLANK_ = function (n) { var a = []; for (var i = 0; i < n; i++) a.push(''); return a; };
+
+/** Zone report: 12 columns A..L (A:B merged), rows from row 6. */
+function DPA_view_(zones, dataTo) {
+  var R = DPA_refs_(1), D = R.D, T = "'" + DPA_.TARGETS + "'!", P = "'" + DPA_.PLAN + "'!";
+  var R0 = 6, rows = [];
+  var line = function (n, z) {
     return [
-      '=SUMIFS(' + T + '$E:$E,' + T + '$A:$A,' + MON + ',' + T + '$C:$C,' + zoneRef + tc + ')',
-      '=IF(' + DT + '="","",SUMIFS(' + D + '$D:$D,' + D + '$B:$B,' + zoneRef + dc + ',' + D + '$A:$A,">="&' + MS + ',' + D + '$A:$A,"<="&' + DT + '))',
-    ].concat(DPA_tail_(n, WDM, WDL, [
-      circleRef ? 0 : '=IF(' + DT + '="",0,IFERROR(N(INDEX(' + P + '$A:$Z,MATCH(' + DT + ',' + P + '$A:$A,0),MATCH(' + zoneRef + ',' + P + '$1:$1,0))),0))',
-      '=IF(' + DT + '="","",SUMIFS(' + D + '$D:$D,' + D + '$B:$B,' + zoneRef + dc + ',' + D + '$A:$A,' + DT + '))'
+      '=SUMIFS(' + T + '$E:$E,' + T + '$A:$A,' + R.MON + ',' + T + '$C:$C,' + z + ',' + T + '$B:$B,"Zone")',
+      '=IF(' + R.DT + '="","",SUMIFS(' + D + '$D:$D,' + D + '$B:$B,' + z + ',' + D + '$A:$A,">="&' + R.MS + ',' + D + '$A:$A,"<="&' + R.DT + '))'
+    ].concat(DPA_tail_(n, R.WDM, R.WDL, [
+      '=IF(' + R.DT + '="",0,IFERROR(N(INDEX(' + P + '$A:$Z,MATCH(' + R.DT + ',' + P + '$A:$A,0),MATCH(' + z + ',' + P + '$1:$1,0))),0))',
+      '=IF(' + R.DT + '="","",SUMIFS(' + D + '$D:$D,' + D + '$B:$B,' + z + ',' + D + '$A:$A,' + R.DT + '))'
     ]));
   };
-  var sumLine = function (n, refs) {
-    var s = function (col) { return '=SUM(' + refs.map(function (r) { return col + r; }).join(',') + ')'; };
-    return [s('C'), s('D')].concat(DPA_tail_(n, WDM, WDL, [s('G'), s('H')]));
-  };
-
-  rows.push(['Zone wise'].concat(blank().slice(1)));
-  var zt = { title: 0, head: 1, merge: true, zoneRows: [], circleRows: [] };
-  rows.push(heads(['Zone', '']));
-  zt.first = rows.length;
-  var zoneSheetRows = [];
-  zones.forEach(function (z) {
-    var n = R0 + rows.length;
-    zoneSheetRows.push(n);
-    rows.push([z, ''].concat(line(n, '$A' + n, '')));
-  });
-  var n = R0 + rows.length;
-  rows.push(['TOTAL', ''].concat(sumLine(n, zoneSheetRows)));
-  zt.last = rows.length - 1;
-  tables.push(zt);
-
-  rows.push(blank());
-  var ct = { title: rows.length, head: rows.length + 1, merge: false, zoneRows: [], circleRows: [] };
-  rows.push(['Circle wise'].concat(blank().slice(1)));
-  rows.push(heads(['Zone', 'Circle']));
-  ct.first = rows.length;
-  var totRows = [];
-  zones.forEach(function (z) {
-    circles[z].forEach(function (c) {
-      var n = R0 + rows.length;
-      ct.circleRows.push(rows.length);
-      rows.push([z, c].concat(line(n, '$A' + n, '$B' + n)));
-    });
-    var n = R0 + rows.length;
-    ct.zoneRows.push(rows.length);
-    totRows.push(n);
-    rows.push([z, DPA_.ZONE_TOTAL].concat(line(n, '$A' + n, '')));
-  });
-  n = R0 + rows.length;
-  rows.push(['TOTAL', ''].concat(sumLine(n, totRows)));
-  ct.last = rows.length - 1;
-  tables.push(ct);
-
-  rows.push(blank());
+  rows.push(['Zone wise'].concat(DPA_BLANK_(11)));
+  rows.push(['Zone', '', 'Monthly Target', 'MTD Achieved', 'MTD %', 'Daily Target', 'Planned Target',
+    '="Achieved ("&TEXT(' + R.DT + ',"d mmm")&")"', 'Gap from Daily Target', 'Gap from Planned Target', 'Daily Asking Rate', 'Status']);
+  var t = { title: 0, head: 1, first: 2, merge: true, zoneRows: [], circleRows: [] }, refs = [];
+  zones.forEach(function (z) { var n = R0 + rows.length; refs.push(n); rows.push([z, ''].concat(line(n, '$A' + n))); });
+  var n = R0 + rows.length, s = function (col) { return '=SUM(' + refs.map(function (r) { return col + r; }).join(',') + ')'; };
+  rows.push(['TOTAL', ''].concat([s('C'), s('D')], DPA_tail_(n, R.WDM, R.WDL, [s('G'), s('H')])));
+  t.last = rows.length - 1;
+  rows.push(DPA_BLANK_(12));
   var notes = rows.length;
   [
     'Daily Target = Monthly Target / working days in the month.   Daily Asking Rate = (Monthly Target - MTD Achieved) / working days left after the date.',
     'Working days leave out Sundays and the Holidays tab.   Status = Achieved vs Planned Target (Daily Target when no plan is typed).   Green = achieved, red = short.',
-    'Targets: tab "' + DPA_.TARGETS + '".   Planned Target: tab "' + DPA_.PLAN + '", zone wise (circle rows compare with the Daily Target).'
-  ].forEach(function (s) { rows.push([s].concat(blank().slice(1))); });
-
-  var dd = dataTo ? +dataTo.slice(8, 10) + '-' + DPA_MON_[+dataTo.slice(5, 7) - 1] + '-' + dataTo.slice(2, 4) : '-';
+    'Targets: tab "' + DPA_.TARGETS + '".   Planned Target: tab "' + DPA_.PLAN + '".   Circle wise: tab "' + DPA_.CIRCLE_SHEET + '".'
+  ].forEach(function (x) { rows.push([x].concat(DPA_BLANK_(11))); });
   return {
-    rows: rows, tables: tables, notes: notes, noteLines: 3,
-    sub: 'Rs in Lacs   |   Head Office excluded   |   Working days exclude Sundays and holidays   |   Data up to ' + dd,
-    wdMonth: '=' + WDM, wdLeft: '=' + WDL,
-    warn: '=IF(OR(' + DT + '="",' + MS + '=""),"",IF(OR(' + DT + '<' + MS + ',' + DT + '>' + D + '$K$2),"Pick a date inside "&' + MON + ',""))'
+    rows: rows, tables: [t], notes: notes, noteLines: 3, sub: DPA_sub_(dataTo),
+    wdMonth: '=' + R.WDM, wdLeft: '=' + R.WDL, warn: DPA_warn_(R),
+    layout: { nc: 12, pct: 'E', daily: 'F', plan: 'G', achieved: 'H', gaps: ['I', 'J'], drr: 'K', status: 'L' }
   };
+}
+
+/** Circle report: 10 columns A..J, no planned target. Each zone's circles, then its Zone total, then TOTAL. */
+function DPA_circleView_(zones, circles, dataTo) {
+  var R = DPA_refs_(6), D = R.D, T = "'" + DPA_.TARGETS + "'!";
+  var R0 = 6, rows = [];
+  var line = function (n, z, c) {
+    var tc = c ? ',' + T + '$B:$B,"Circle",' + T + '$D:$D,' + c : ',' + T + '$B:$B,"Zone"';
+    var dc = c ? ',' + D + '$C:$C,' + c : '';
+    return [
+      '=SUMIFS(' + T + '$E:$E,' + T + '$A:$A,' + R.MON + ',' + T + '$C:$C,' + z + tc + ')',
+      '=IF(' + R.DT + '="","",SUMIFS(' + D + '$D:$D,' + D + '$B:$B,' + z + dc + ',' + D + '$A:$A,">="&' + R.MS + ',' + D + '$A:$A,"<="&' + R.DT + '))'
+    ].concat(DPA_tailC_(n, R.WDM, R.WDL,
+      '=IF(' + R.DT + '="","",SUMIFS(' + D + '$D:$D,' + D + '$B:$B,' + z + dc + ',' + D + '$A:$A,' + R.DT + '))'));
+  };
+  rows.push(['Circle wise'].concat(DPA_BLANK_(9)));
+  rows.push(['Zone', 'Circle', 'Monthly Target', 'MTD Achieved', 'MTD %', 'Daily Target',
+    '="Achieved ("&TEXT(' + R.DT + ',"d mmm")&")"', 'Gap from Daily Target', 'Daily Asking Rate', 'Status']);
+  var t = { title: 0, head: 1, first: 2, merge: false, zoneRows: [], circleRows: [] }, refs = [];
+  zones.forEach(function (z) {
+    circles[z].forEach(function (c) {
+      var n = R0 + rows.length;
+      t.circleRows.push(rows.length);
+      rows.push([z, c].concat(line(n, '$A' + n, '$B' + n)));
+    });
+    var n = R0 + rows.length;
+    t.zoneRows.push(rows.length);
+    refs.push(n);
+    rows.push([z, DPA_.ZONE_TOTAL].concat(line(n, '$A' + n, '')));
+  });
+  var n = R0 + rows.length, s = function (col) { return '=SUM(' + refs.map(function (r) { return col + r; }).join(',') + ')'; };
+  rows.push(['TOTAL', ''].concat([s('C'), s('D')], DPA_tailC_(n, R.WDM, R.WDL, s('G'))));
+  t.last = rows.length - 1;
+  rows.push(DPA_BLANK_(10));
+  var notes = rows.length;
+  [
+    'Daily Target = Monthly Target / working days in the month.   Daily Asking Rate = (Monthly Target - MTD Achieved) / working days left after the date.',
+    'Working days leave out Sundays and the Holidays tab.   Status = Achieved vs Daily Target.   Green = achieved, red = short.',
+    'Targets: tab "' + DPA_.TARGETS + '".'
+  ].forEach(function (x) { rows.push([x].concat(DPA_BLANK_(9))); });
+  return {
+    rows: rows, tables: [t], notes: notes, noteLines: 3, sub: DPA_sub_(dataTo),
+    wdMonth: '=' + R.WDM, wdLeft: '=' + R.WDL, warn: DPA_warn_(R),
+    layout: { nc: 10, pct: 'E', daily: 'F', plan: null, achieved: 'G', gaps: ['H'], drr: 'I', status: 'J' }
+  };
+}
+
+/** Columns E..J of a circle row, given the G (achieved) formula. n = sheet row. */
+function DPA_tailC_(n, WDM, WDL, g) {
+  var c = function (L) { return L + n; };
+  return [
+    '=IFERROR(' + c('D') + '/' + c('C') + ',"")',
+    '=IF(OR(' + c('C') + '=0,' + WDM + '=""),"",' + c('C') + '/' + WDM + ')',
+    g,
+    '=IF(OR(' + c('F') + '="",' + c('G') + '=""),"",' + c('G') + '-' + c('F') + ')',
+    '=IF(OR(' + c('C') + '=0,' + WDL + '="",' + WDL + '<=0),"",MAX(0,' + c('C') + '-' + c('D') + ')/' + WDL + ')',
+    '=IF(OR(' + c('F') + '="",' + c('G') + '=""),"",IF(' + c('G') + '>=' + c('F') + ',"● Achieved","● Not achieved"))'
+  ];
 }
 
 /** Columns E..L of a row, given G (plan) and H (achieved) formulas. n = sheet row. */
