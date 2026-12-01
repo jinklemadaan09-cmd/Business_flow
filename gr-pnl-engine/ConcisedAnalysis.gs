@@ -134,6 +134,7 @@ function CA_run_(force) {
   CA_render_(ss, model, stamp);
   SpreadsheetApp.flush();
   var notes = CA_push_(ss.getSheetByName(CA_.SHEET), model, stamp);
+  try { notes.push(DPA_run_(ss, rows, today, tz)); } catch (e) { notes.push('Daily Plan vs Actual: ' + e.message); }
   props.setProperty(CA_.PROP_LAST, key);
   return 'Updated: data up to ' + CA_fmtDay_(model.dataTo) + '.' + (notes.length ? '\n' + notes.join('\n') : '');
 }
@@ -167,14 +168,17 @@ function CA_readRows_(state, fromDay) {
     cw: col(['CWEIGHT', 'CHARGED WEIGHT']), fr: col(['BASIC FREIGHT', 'FREIGHT'])
   };
   var at = function (r, i) { return i >= 0 ? r[i] : ''; };
+  var hoCols = WT_hoCols_(h);   // Head Office flag, used by Daily Plan vs Actual (dashboard rule)
   var out = [];
   (state.masterParts || []).forEach(function (id) {
     var part = readJsonFile_(id);
     part.rows.forEach(function (r) {
       var d = r[ix.date];
       if (typeof d !== 'string' || d < fromDay) return;
-      out.push(CA_rec_(d, r[ix.zone], r[ix.branch], r[ix.cust], r[ix.rev], at(r, ix.exp),
-                       at(r, ix.circle), at(r, ix.lt), at(r, ix.cw), at(r, ix.fr)));
+      var rec = CA_rec_(d, r[ix.zone], r[ix.branch], r[ix.cust], r[ix.rev], at(r, ix.exp),
+                        at(r, ix.circle), at(r, ix.lt), at(r, ix.cw), at(r, ix.fr));
+      rec.ho = WT_hoRow_(r, hoCols);
+      out.push(rec);
     });
   });
   return out;

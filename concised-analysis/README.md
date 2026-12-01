@@ -85,3 +85,34 @@ Ids, tabs and blocks are in `CA_.PUSH`. A blank id turns that copy off. If one c
 4. The **Targets** tab starts with the Nov'26 zone targets (Rs Lacs): North 1,072, Gujarat West 545, South 435, West 412, East 163, North East 92, Nepal 31, Total 2,750. Source: PAN INDIA - Final Target 26-27.xlsx, tab NOV`26 Target, column Target Nov`26. Change the blue cells for a new month.
 
 An hourly run is skipped when neither the engine data nor the date has changed. **Update now** rebuilds at once.
+
+## Daily Plan vs Actual
+
+Same Sales Tracker sheet, refreshed with Concised Analysis (every hour and on **Update now**).
+Code: [`gr-pnl-engine/DailyPlanActual.gs`](../gr-pnl-engine/DailyPlanActual.gs).
+
+![Daily Plan vs Actual layout](daily_plan_vs_actual_preview.png)
+
+| Tab | Content |
+|---|---|
+| Daily Plan vs Actual | Month filter (ongoing month and last month only) and Date filter, then two tables: zone wise and circle wise (each zone's circles, then its Zone total). All formulas, so a filter change updates at once. Do not type here. |
+| Zone Circle Targets | Monthly target per zone and per circle (blue cells). A new month is filled in once: zones from the Targets tab, circles by their share of the zone in the 3 months before. Circle Sum / Check show if circles add up to the zone. |
+| Daily Plan | Planned target per circle per date, typed the day before (blue cells). One block per month; Zone total rows add up by themselves. Grey columns are Sundays and holidays. |
+| Holidays | Sundays of both months are listed by themselves. Type holidays (date and name) in the blue rows. |
+| Daily Plan data | Hidden. Revenue by date, zone and circle, ongoing month and last month only. |
+
+| Column | Rule |
+|---|---|
+| Monthly Target | Zone Circle Targets tab, for the month picked |
+| MTD Achieved | Revenue from the 1st of the month to the date picked |
+| Daily Target | Monthly Target / working days in the month |
+| Planned Target | Daily Plan tab, for the date picked (zone = sum of its circles) |
+| Achieved | Revenue on the date picked |
+| Gap from Daily / Planned Target | Achieved - target (red when short, green when achieved) |
+| Daily Asking Rate | (Monthly Target - MTD Achieved) / working days left after the date (red when above the Daily Target) |
+| Status | Achieved when Achieved >= Planned Target; Daily Target when no plan is typed |
+| Working days | Every day except Sundays and the Holidays tab |
+
+Revenue = TOTAL FREIGHT, Rs Lacs. Zone = BOOKING ZONE, Circle = BOOKING CIRCLE. Head Office GRs are left out (dashboard rule).
+Typed cells are kept: the input tabs are only rewritten when a month, zone or circle is missing, and typed values are carried over.
+Each new day the filters move to the latest data day; a filter picked during the day stays until then.
