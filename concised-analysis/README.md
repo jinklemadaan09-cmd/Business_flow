@@ -97,7 +97,7 @@ Code: [`gr-pnl-engine/DailyPlanActual.gs`](../gr-pnl-engine/DailyPlanActual.gs).
 |---|---|
 | Daily Plan vs Actual | Month filter (ongoing month and last month only) and Date filter, then two tables: zone wise and circle wise (each zone's circles, then its Zone total). All formulas, so a filter change updates at once. Do not type here. |
 | Zone Circle Targets | Monthly target per zone and per circle (blue cells). A new month is filled in once: zones from the Targets tab, circles by their share of the zone in the 3 months before. Circle Sum / Check show if circles add up to the zone. |
-| Daily Plan | Planned target per circle per date, typed the day before (blue cells). One block per month; Zone total rows add up by themselves. Grey columns are Sundays and holidays. |
+| Daily Plan | Planned target per zone per date, typed the day before (blue cells): one row per date, one column per zone, TOTAL adds up. Grey rows are Sundays and holidays. Circles have no daily plan. |
 | Holidays | Sundays of both months are listed by themselves. Type holidays (date and name) in the blue rows. |
 | Daily Plan data | Hidden. Revenue by date, zone and circle, ongoing month and last month only. |
 
@@ -106,7 +106,7 @@ Code: [`gr-pnl-engine/DailyPlanActual.gs`](../gr-pnl-engine/DailyPlanActual.gs).
 | Monthly Target | Zone Circle Targets tab, for the month picked |
 | MTD Achieved | Revenue from the 1st of the month to the date picked |
 | Daily Target | Monthly Target / working days in the month |
-| Planned Target | Daily Plan tab, for the date picked (zone = sum of its circles) |
+| Planned Target | Daily Plan tab, for the date picked (zone rows only) |
 | Achieved | Revenue on the date picked |
 | Gap from Daily / Planned Target | Achieved - target (red when short, green when achieved) |
 | Daily Asking Rate | (Monthly Target - MTD Achieved) / working days left after the date (red when above the Daily Target) |
