@@ -112,7 +112,14 @@ function pcBench(from, to) {
 }
 
 /** Page button: refresh now (runs until the time limit, then continues on its own). */
-function pcRefreshNow() { pcRefresh(); return pcMeta(); }
+/* Page "Refresh data": starts the refresh in the background (no 5-minute wait in the browser) and answers at once. */
+function pcRefreshNow() {
+  var busy = !!PropertiesService.getScriptProperties().getProperty('PC_QUEUE') ||
+    ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'pcContinue'; });
+  if (!busy) ScriptApp.newTrigger('pcContinue').timeBased().after(1000).create();
+  var m = JSON.parse(pcMeta()); m.running = true; m.started = !busy;
+  return JSON.stringify(m);
+}
 
 /* ======================= setup / triggers ======================= */
 function pcSetup() {

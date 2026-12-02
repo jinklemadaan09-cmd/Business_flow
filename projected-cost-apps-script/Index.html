@@ -171,7 +171,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
 <header id="topHeader">
   <div>
     <div class="h-title">Project Cost Analysis</div>
-    <div class="h-sub">Benchmark cost per kg (Origin Branch + Delivery Point) vs Actual ERP cost · FTL and LTL benchmarked separately</div>
+    <div class="h-sub">Benchmark cost per kg (Origin Branch + Delivery Point) vs Actual ERP cost · LTL only</div>
   </div>
   <div class="h-right">
     <div class="h-stat">GRs loaded <b id="hsRows">0</b></div>
@@ -193,7 +193,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
   <button class="tab" data-page="bench">4 · Benchmark</button>
   <button class="tab" data-page="defs">5 · How it is calculated</button>
   <button class="tab" data-page="src">6 · Data Sources</button>
-  <div class="lt-switch" id="ltSwitch"><button data-lt="LTL" class="on">LTL</button><button data-lt="FTL">FTL</button><button data-lt="ALL">FTL + LTL</button></div>
+  <div class="lt-switch hide" id="ltSwitch"><button data-lt="LTL" class="on">LTL</button><button data-lt="FTL">FTL</button><button data-lt="ALL">FTL + LTL</button></div>
 </nav>
 
 <div id="filterBar" class="hide">
@@ -306,7 +306,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
         <h2>How it is calculated</h2>
         <div class="panel-sub">Same data as the GR P&amp;L dashboard. Ratios are always Σ ÷ Σ (weighted), never an average of GR ratios.</div>
         <div class="logic">
-          <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month. Per <b>Load Type + Origin Branch + Delivery Point</b>, only <b>plain GRs</b> (not DOOR delivery, Pickup Charge = 0):<br>Σ Total Expense ÷ Σ Actual Weight. FTL and LTL never mix.<br><span style="color:var(--muted)">A pair with no plain GR uses all its GRs less ₹1/kg per DOOR / pickup GR (flag "No plain GRs").</span></div>
+          <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month. Per <b>Load Type + Origin Branch + Delivery Point</b>, only <b>plain GRs</b> (not DOOR delivery, Pickup Charge = 0):<br>Σ Total Expense ÷ Σ Actual Weight.<br><span style="color:var(--muted)">A pair with no plain GR uses all its GRs less ₹1/kg per DOOR / pickup GR (flag "No plain GRs").</span></div>
           <div class="lg"><span class="n">2</span><b>Projected Cost</b> (each GR of the month)<br>Benchmark CPK × Actual Weight<br>+ ₹1 × Actual Weight if Delivery Type = DOOR<br>+ ₹1 × Actual Weight if Pickup Charge ≠ 0</div>
           <div class="lg"><span class="n">3</span><b>No history</b><br>The pair has no GR (or zero weight) in the benchmark period → no fallback. The GR shows <span class="pill nh">No Cost History Available</span> and is kept out of cost, revenue and GP totals (counted in "No History").</div>
           <div class="lg"><span class="n">4</span><b>Compare</b><br>Actual Cost = ERP Total Expense.<br>Variance = Actual − Projected. <span class="num-fav">Green</span> = actual below projection, <span class="num-adv">red</span> = above.</div>
@@ -490,7 +490,9 @@ async function benchRows(from,to){
 async function compute(){
   const M=$('fMonth').value, from=$('fBenchFrom').value, to=prevMonth(M), byCo=$('fBenchKey').value==='CO';
   $('fBenchTo').value=monLabel(to);
-  const [rowsM, agg]=await Promise.all([monthRows(M), benchRows(from,to)]);
+  /* LTL only: FTL GRs are left out of the month and of the benchmark */
+  const [rowsAll, aggAll]=await Promise.all([monthRows(M), benchRows(from,to)]);
+  const rowsM=rowsAll.filter(r=>r.lt==='LTL'), agg=aggAll.filter(a=>a[0]==='LTL');
   const bkey=(lt,co,br,dp)=>byCo? lt+'|'+co+'|'+br+'|'+dp : lt+'|'+br+'|'+dp;
   const bench=new Map(), ltTot={FTL:{e:0,w:0},LTL:{e:0,w:0}};
   for (const a of agg){
@@ -577,7 +579,7 @@ function renderTop(){
   const all=filtered(true), M=S.calc.M;
   const ltName=S.lt==='ALL'?'FTL + LTL':S.lt;
   $('cmpTitle').textContent='FTL vs LTL — '+monLabel(M);
-  $('cmpPanel').classList.toggle('hide',S.lt!=='ALL');   // FTL page = only FTL, LTL page = only LTL
+  $('cmpPanel').classList.add('hide');   // LTL only: no FTL vs LTL table
   const rowsC=['FTL','LTL'].map(lt=>{ const a=agg(all.filter(g=>g.r.lt===lt)); const pairs=[...S.calc.bench.values()].filter(b=>b.lt===lt).length;
     return `<tr class="${S.lt===lt?'lvl0':''}" style="${S.lt===lt?'background:var(--blue-light)':''}"><td class="l"><span class="pill ${lt.toLowerCase()}">${lt}</span></td><td>${fmtCount(pairs)}</td>${tds(a)}</tr>`; }).join('');
   const t=agg(all);
@@ -702,7 +704,7 @@ function renderBench(){
   list.sort((a,b)=>{ const x=c.v(a),y=c.v(b); return typeof x==='string'? d*x.localeCompare(y) : d*(x-y); });
   const PS=100, pages=Math.max(1,Math.ceil(list.length/PS)); if (S.benchPage>=pages) S.benchPage=0;
   const arrow=k=>S.benchSort.k===k?(S.benchSort.d>0?' ▲':' ▼'):'';
-  $('benchSub').innerHTML=`History ${monLabel(S.calc.from)} → ${monLabel(S.calc.to)} · overall CPK: FTL ₹${S.calc.ltCpk.FTL.toFixed(2)}/kg, LTL ₹${S.calc.ltCpk.LTL.toFixed(2)}/kg · ${fmtCount(list.length)} pairs · ${fmtCount(list.filter(b=>b.flags.length).length)} flagged`;
+  $('benchSub').innerHTML=`History ${monLabel(S.calc.from)} → ${monLabel(S.calc.to)} · overall LTL CPK ₹${S.calc.ltCpk.LTL.toFixed(2)}/kg · ${fmtCount(list.length)} pairs · ${fmtCount(list.filter(b=>b.flags.length).length)} flagged`;
   $('benchTable').innerHTML=`<thead><tr>${BC.map(c=>`<th class="${c.l?'l':''} ${c.c?'calc':''}" data-k="${c.k}">${c.h}${arrow(c.k)}${c.u?`<span class="unit-head">${c.u}</span>`:''}</th>`).join('')}</tr></thead>
   <tbody>${list.slice(S.benchPage*PS,(S.benchPage+1)*PS).map(b=>`<tr>${BC.map(c=>`<td class="${c.l?'l':''}">${c.f?c.f(b):esc(c.v(b))}</td>`).join('')}</tr>`).join('')}</tbody>`;
   $('benchPager').innerHTML=`page ${S.benchPage+1} of ${pages} <button class="btn btn-sm" data-bp="-1" ${S.benchPage?'':'disabled'}>‹ Prev</button><button class="btn btn-sm" data-bp="1" ${S.benchPage<pages-1?'':'disabled'}>Next ›</button>`;
@@ -816,7 +818,8 @@ function bind(){
   $('btnLive').onclick=liveLoad;
   $('btnClear').onclick=async()=>{ if(!confirm('Forget the GR data saved in this browser?')) return; await idbDel(SNAP_KEY); location.reload(); };
   $('fMonth').onchange=$('fBenchFrom').onchange=$('fBenchKey').onchange=recalc;
-  $('btnRefresh').onclick=async()=>{ loading('Refreshing: reading new files and engine data (up to 5 minutes)…'); try{ S.meta=JSON.parse(await gas('pcRefreshNow')); monthCache.clear(); }catch(e){ alert('Refresh failed: '+e.message); } loaded(); start(); };
+  $('btnRefresh').onclick=async()=>{ if(!VIA_LINK){ start(); return; } loading('Starting refresh…'); let j=null; try{ j=JSON.parse(await gas('pcRefreshNow')); }catch(e){ alert('Refresh failed: '+e.message); } loaded();
+    if (j) alert(j.started?'Refresh started in the background. New files / engine data appear in a few minutes: click ⟳ Refresh data again or reload the page.':'A refresh is already running in the background. Reload the page in a few minutes.'); };
   $('btnSources').onclick=()=>showPage('src');
   ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).onchange=()=>{ S.grPage=0; refresh(); });
   $('btnReset').onclick=()=>{ Object.values(S.filters).forEach(s=>s.clear()); ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).value=''); S.grScope=null; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); };
