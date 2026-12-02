@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Cost Analysis — Benchmark vs Actual Cost</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
+<script src="config.js"></script>
+<script>
+/* Test site (branch "test" → test.projected-cost.pages.dev): red TEST ribbon so it is never mistaken for the live site. */
+document.addEventListener('DOMContentLoaded',function(){ if(window.PC_ENV!=='TEST') return;
+  var b=document.createElement('div'); b.id='pcTestBar';
+  b.style.cssText='position:sticky;top:0;z-index:9999;background:#c0392b;color:#fff;font:600 12px/1.6 system-ui,Segoe UI,Arial;text-align:center;padding:3px 8px';
+  b.innerHTML='TEST VERSION · changes are checked here first · live site: <a href="https://projected-cost.pages.dev" style="color:#fff">projected-cost.pages.dev</a>';
+  document.body.insertBefore(b,document.body.firstChild); document.title='[TEST] '+document.title; });
+</script>
+<script>
+/* Website mode (Cloudflare Pages): config.js sets window.PC_API_URL = the Apps Script /exec URL.
+   Then the same calls as google.script.run go over HTTPS: GET ?fn=…&a=[…]&k=<access key>. */
+(function(){
+  if (typeof google!=='undefined' && google.script && google.script.run) return;
+  var url=(window.PC_API_URL||'').trim(); if(!/^https?:\/\//.test(url)) return;
+  var KEY='pc_access_key';
+  function key(){ try{ return localStorage.getItem(KEY)||''; }catch(e){ return ''; } }
+  async function call(fn,args){
+    for (var attempt=0; attempt<3; attempt++){
+      var u=url+(url.indexOf('?')>=0?'&':'?')+'fn='+encodeURIComponent(fn)+'&a='+encodeURIComponent(JSON.stringify(args))+'&k='+encodeURIComponent(key());
+      var r=await fetch(u,{redirect:'follow',cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status);
+      var j=await r.json();
+      if (j.__err==='ACCESS_KEY'){ var k=prompt(attempt?'Wrong access key. Try again:':'Access key for Project Cost Analysis:'); if(k===null) throw new Error('Access key needed'); try{ localStorage.setItem(KEY,k.trim()); }catch(e){} continue; }
+      if (j.__err) throw new Error(j.__err);
+      return j.v;
+    }
+    throw new Error('Wrong access key');
+  }
+  function runner(ok,fail){ return new Proxy({},{get:function(t,fn){
+    if (fn==='withSuccessHandler') return function(f){ return runner(f,fail); };
+    if (fn==='withFailureHandler') return function(f){ return runner(ok,f); };
+    return function(){ var a=[].slice.call(arguments); call(fn,a).then(function(v){ ok&&ok(v); }, function(e){ fail&&fail(e); }); };
+  }}); }
+  window.google={script:{run:runner(null,null)}}; window.PC_WEBSITE=true;
+})();
+</script>
+<style>
+:root{
+  --navy:#0b2545; --navy2:#123a68; --blue:#1a6fc4; --blue-light:#eaf3fc; --blue-lighter:#f4f9fd;
+  --bg:#f3f5f8; --panel:#ffffff; --border:#dde3ea; --border-strong:#c7d0db;
+  --text:#1c2733; --muted:#6b7686; --muted2:#8a93a1;
+  --green:#1a7f42; --green-bg:#e7f6ec; --red:#c0392b; --red-bg:#fdecea; --amber:#a9700a; --amber-bg:#fdf3e0;
+  --radius:8px; --shadow:0 1px 3px rgba(16,32,64,.08), 0 1px 2px rgba(16,32,64,.06);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:13px;}
+button,select,input{font-family:inherit;font-size:12.5px;}
+::-webkit-scrollbar{height:10px;width:10px;} ::-webkit-scrollbar-thumb{background:#c3cbd6;border-radius:6px;} ::-webkit-scrollbar-track{background:#eef1f5;}
+#topHeader{background:linear-gradient(135deg,var(--navy),var(--navy2));color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:0;z-index:120;box-shadow:var(--shadow);flex-wrap:wrap;}
+#topHeader .h-title{font-size:17px;font-weight:600;letter-spacing:.2px;}
+#topHeader .h-sub{font-size:11.5px;color:#c9d7ea;margin-top:2px;}
+.h-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.h-stat{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:5px 10px;font-size:11.5px;color:#e7edf6;}
+.h-stat b{color:#fff;font-size:12.5px;}
+.btn{border:1px solid var(--border-strong);background:#fff;color:var(--text);padding:7px 13px;border-radius:6px;cursor:pointer;font-weight:600;white-space:nowrap;}
+.btn:hover{background:var(--blue-light);border-color:var(--blue);}
+.btn-primary{background:var(--blue);color:#fff;border-color:var(--blue);} .btn-primary:hover{background:#155a9f;}
+.btn-ghost{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.3);} .btn-ghost:hover{background:rgba(255,255,255,.18);}
+.btn-sm{padding:4px 9px;font-size:11.5px;}
+#tabNav{background:#fff;border-bottom:1px solid var(--border);display:flex;gap:2px;padding:0 16px;position:sticky;top:58px;z-index:110;overflow-x:auto;align-items:center;}
+.tab{background:transparent;border:none;border-bottom:3px solid transparent;padding:11px 16px;cursor:pointer;font-weight:600;color:var(--muted);white-space:nowrap;}
+.tab:hover{color:var(--navy);} .tab.active{color:var(--blue);border-bottom-color:var(--blue);}
+.lt-switch{margin-left:auto;display:flex;border:1px solid var(--border-strong);border-radius:7px;overflow:hidden;}
+.lt-switch button{border:0;background:#fff;padding:6px 16px;font-weight:800;color:var(--muted);cursor:pointer;border-right:1px solid var(--border);}
+.lt-switch button:last-child{border-right:0;}
+.lt-switch button.on{background:var(--navy);color:#fff;}
+#filterBar{background:#fff;border-bottom:1px solid var(--border);padding:9px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;position:sticky;top:100px;z-index:100;}
+.f-group{display:flex;flex-direction:column;gap:3px;min-width:118px;}
+.f-group label{font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:700;}
+.f-group select,.f-group input{padding:5px 7px;border:1px solid var(--border-strong);border-radius:5px;background:#fff;color:var(--text);}
+.f-group select.hi{border-color:var(--blue);background:var(--blue-light);font-weight:700;color:var(--navy);}
+.ms-wrap{position:relative;}
+.ms-btn{padding:5px 9px;border:1px solid var(--border-strong);border-radius:5px;background:#fff;cursor:pointer;min-width:130px;max-width:180px;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;}
+.ms-btn span{overflow:hidden;text-overflow:ellipsis;}
+.ms-btn:hover{border-color:var(--blue);} .ms-btn.active-filter{border-color:var(--blue);background:var(--blue-light);}
+.ms-panel{position:absolute;top:calc(100% + 4px);left:0;background:#fff;border:1px solid var(--border-strong);border-radius:6px;box-shadow:0 6px 18px rgba(16,32,64,.18);width:250px;max-height:320px;display:none;flex-direction:column;z-index:200;}
+.ms-panel.open{display:flex;}
+.ms-panel input.ms-search{margin:7px;padding:5px 7px;border:1px solid var(--border);border-radius:4px;}
+.ms-list{overflow-y:auto;padding:0 7px 7px;flex:1;}
+.ms-item{display:flex;align-items:center;gap:6px;padding:3px 2px;font-size:12px;cursor:pointer;}
+.ms-actions{display:flex;justify-content:space-between;padding:6px 7px;border-top:1px solid var(--border);font-size:11px;}
+.ms-actions a{color:var(--blue);cursor:pointer;}
+#dataQualityBar{background:var(--blue-lighter);border-bottom:1px solid var(--border);padding:6px 16px;font-size:11px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+#dataQualityBar b{color:var(--navy);}
+.dq-chip{padding:2px 8px;border-radius:10px;background:#fff;border:1px solid var(--border);}
+.dq-chip.warn{color:var(--amber);border-color:#f0d9a6;background:var(--amber-bg);}
+main{padding:16px 20px 60px;max-width:1900px;margin:0 auto;}
+.page{display:none;} .page.active{display:block;}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:16px;}
+.panel h2{margin:0 0 4px;font-size:15px;color:var(--navy);}
+.panel-sub{font-size:11.5px;color:var(--muted);margin-bottom:10px;}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
+.panel-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.kpi-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-bottom:16px;}
+.kpi-card{background:#fff;border:1px solid var(--border);border-left:3px solid var(--border-strong);border-radius:7px;padding:9px 11px;box-shadow:0 1px 2px rgba(16,32,64,.05);}
+.kpi-card h3{margin:0;font-size:11px;color:var(--navy);text-transform:uppercase;letter-spacing:.3px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kpi-card .kv{font-size:18px;font-weight:800;margin:6px 0 4px;}
+.kpi-foot{margin-top:4px;padding-top:4px;border-top:1px dashed #dbe3ec;font-size:10.5px;color:#596879;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kpi-card.blue{border-left-color:#1a6fc4;} .kpi-card.amber{border-left-color:#a9700a;} .kpi-card.weight{border-left-color:#0f7a72;}
+.kpi-card.fav{border-left-color:var(--green);} .kpi-card.adv{border-left-color:var(--red);} .kpi-card.grey{border-left-color:#c7d0db;}
+@media (max-width:1400px){.kpi-grid{grid-template-columns:repeat(4,1fr);}}
+@media (max-width:760px){.kpi-grid{grid-template-columns:repeat(2,1fr);}}
+.table-scroll{max-height:620px;overflow:auto;border:1px solid var(--border);border-radius:6px;position:relative;}
+table.datatable{border-collapse:separate;border-spacing:0;width:100%;}
+table.datatable th{padding:6px 9px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:11px;text-align:right;}
+table.datatable td{padding:6px 9px;border-bottom:1px solid var(--border);white-space:nowrap;font-size:11.5px;text-align:right;}
+table.datatable th.l,table.datatable td.l{text-align:left;}
+table.datatable thead th{position:sticky;top:0;background:var(--navy);color:#fff;z-index:12;font-weight:600;text-transform:uppercase;letter-spacing:.3px;cursor:pointer;}
+table.datatable thead th:hover{background:var(--navy2);}
+table.datatable thead th.calc{background:#3a2f12;} table.datatable thead th.calc:hover{background:#4d3f18;}
+.unit-head{display:block;font-size:9.5px;font-weight:500;text-transform:none;color:#c9d7ea;letter-spacing:0;}
+table.datatable tbody tr:nth-child(even){background:#fafbfd;}
+table.datatable tbody tr:hover{background:var(--blue-light);}
+table.datatable td.sticky,table.datatable th.sticky{position:sticky;left:0;z-index:5;background:#fff;border-right:1px solid var(--border);font-weight:600;color:var(--navy);min-width:260px;}
+table.datatable th.sticky{background:var(--navy);color:#fff;z-index:14;}
+table.datatable tbody tr:nth-child(even) td.sticky{background:#fafbfd;}
+table.datatable tbody tr:hover td.sticky{background:var(--blue-light);}
+table.datatable tfoot td{position:sticky;bottom:0;background:#eaf0f8;font-weight:700;border-top:2px solid var(--navy);color:var(--navy);z-index:11;}
+table.datatable tfoot td.sticky{background:#eaf0f8;z-index:13;}
+tr.lvl0 td{font-weight:700;} tr.lvl0 td.sticky{color:var(--navy);}
+tr.lvl1 td.sticky{color:#123a68;} tr.lvl2 td.sticky,tr.lvl3 td.sticky,tr.lvl4 td.sticky{color:#2b4a6e;font-weight:500;}
+tr.grrow td{background:#fffdf6 !important;font-size:11px;color:#34404d;}
+tr.grrow td.sticky{font-weight:500;}
+tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cursor:pointer;}
+.hier-toggle{background:#eef2fb;border:1px solid #c7d3ef;color:var(--navy);border-radius:4px;padding:0 5px;font-size:11px;margin-right:6px;cursor:pointer;font-weight:700;min-width:20px;}
+.hier-toggle:hover{background:var(--navy);color:#fff;border-color:var(--navy);}
+.hier-toggle.ph{visibility:hidden;}
+.lvl-tag{font-size:9.5px;color:var(--muted2);font-weight:600;margin-left:6px;text-transform:uppercase;}
+.num-fav{color:var(--green);font-weight:600;} .num-adv{color:var(--red);font-weight:600;}
+.badge{padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;}
+.badge.fav{background:var(--green-bg);color:var(--green);} .badge.adv{background:var(--red-bg);color:var(--red);} .badge.neu{background:#eef1f5;color:var(--muted);}
+.pill{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:700;}
+.pill.door{background:var(--green-bg);color:var(--green);} .pill.gd{background:#eef1f5;color:var(--muted);}
+.pill.nh{background:var(--red-bg);color:var(--red);} .pill.flag{background:var(--amber-bg);color:var(--amber);}
+.pill.ftl{background:#e4edfb;color:#1c4f8f;} .pill.ltl{background:#f3e8fb;color:#6a2d9e;}
+.lvl-picker{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:11.5px;}
+.lvl-picker .lv{border:1px solid var(--border-strong);border-radius:14px;padding:3px 10px;cursor:pointer;background:#fff;font-weight:600;color:var(--muted);user-select:none;}
+.lvl-picker .lv.on{background:var(--navy);border-color:var(--navy);color:#fff;}
+.lvl-picker .arrow{color:var(--muted2);}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:8px;font-size:12px;color:var(--muted);}
+.search{padding:5px 9px;border:1px solid var(--border-strong);border-radius:5px;min-width:220px;}
+.cmp-table td:first-child{font-weight:800;}
+.logic{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;}
+.lg{background:var(--blue-lighter);border:1px solid #d6e6f6;border-radius:7px;padding:10px 12px;font-size:12px;line-height:1.5;}
+.lg b{color:var(--navy);}
+.lg .n{display:inline-block;background:var(--navy);color:#fff;border-radius:50%;width:19px;height:19px;text-align:center;font-size:11px;line-height:19px;margin-right:6px;}
+#loader{position:fixed;inset:0;background:rgba(11,37,69,.55);z-index:500;display:none;align-items:center;justify-content:center;}
+#loader.show{display:flex;}
+#loader .box{background:#fff;border-radius:10px;padding:22px 28px;min-width:360px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-weight:600;color:var(--navy);}
+#loader .bar{height:6px;background:#eef1f5;border-radius:4px;margin-top:12px;overflow:hidden;}
+#loader .bar i{display:block;height:100%;width:30%;background:var(--blue);animation:ld 1.2s infinite linear;}
+@keyframes ld{0%{margin-left:-30%}100%{margin-left:100%}}
+#welcome{max-width:760px;margin:40px auto;}
+#welcome .drop{border:2px dashed var(--blue);border-radius:10px;padding:30px;text-align:center;background:var(--blue-lighter);margin:14px 0;color:var(--navy);}
+#welcome .drop.over{background:var(--blue-light);}
+#welcome ol{line-height:1.8;color:var(--text);}
+.muted{color:var(--muted);}
+.hide{display:none !important;}
+</style>
+</head>
+<body>
+<header id="topHeader">
+  <div>
+    <div class="h-title">Project Cost Analysis</div>
+    <div class="h-sub">Benchmark cost per kg (Origin Branch + Delivery Point) vs Actual ERP cost · FTL and LTL benchmarked separately</div>
+  </div>
+  <div class="h-right">
+    <div class="h-stat">GRs loaded <b id="hsRows">0</b></div>
+    <div class="h-stat">Data <b id="hsRange">—</b></div>
+    <div class="h-stat">Source <b id="hsSrc">—</b></div>
+    <button class="btn btn-ghost btn-sm" id="btnUpload">⬆ Upload GR file(s)</button>
+    <button class="btn btn-ghost btn-sm" id="btnLive">⟳ Live engine</button>
+    <button class="btn btn-ghost btn-sm hide" id="btnRefresh" title="Read new files from the Projected cost folder and new engine data now">⟳ Refresh data</button>
+    <button class="btn btn-ghost btn-sm hide" id="btnSources">ⓘ Sources</button>
+    <button class="btn btn-ghost btn-sm" id="btnClear" title="Forget the data saved in this browser">✕ Clear data</button>
+    <input type="file" id="fileIn" accept=".xlsx,.xls,.csv" multiple class="hide">
+  </div>
+</header>
+
+<nav id="tabNav" class="hide">
+  <button class="tab active" data-page="zone">1 · Zone Summary</button>
+  <button class="tab" data-page="circle">2 · Circle Summary</button>
+  <button class="tab" data-page="gr">3 · GR Drill</button>
+  <button class="tab" data-page="bench">4 · Benchmark</button>
+  <button class="tab" data-page="defs">5 · How it is calculated</button>
+  <button class="tab" data-page="src">6 · Data Sources</button>
+  <div class="lt-switch" id="ltSwitch"><button data-lt="LTL" class="on">LTL</button><button data-lt="FTL">FTL</button><button data-lt="ALL">FTL + LTL</button></div>
+</nav>
+
+<div id="filterBar" class="hide">
+  <div class="f-group"><label>Analysis Month</label><select id="fMonth" class="hi"></select></div>
+  <div class="f-group"><label>Benchmark From</label><select id="fBenchFrom"></select></div>
+  <div class="f-group"><label>Benchmark To</label><input id="fBenchTo" disabled style="width:100px"></div>
+  <div class="f-group"><label>Benchmark Key</label><select id="fBenchKey"><option value="">Load Type + Branch + Delivery Pt</option><option value="CO">+ Company (Parivahan / Express apart)</option></select></div>
+  <div class="f-group"><label>Company</label><div class="ms-wrap" data-ms="company"></div></div>
+  <div class="f-group"><label>Zone</label><div class="ms-wrap" data-ms="zone"></div></div>
+  <div class="f-group"><label>Circle</label><div class="ms-wrap" data-ms="circle"></div></div>
+  <div class="f-group"><label>Origin Branch</label><div class="ms-wrap" data-ms="branch"></div></div>
+  <div class="f-group"><label>Destination</label><div class="ms-wrap" data-ms="dest"></div></div>
+  <div class="f-group"><label>Delivery Point</label><div class="ms-wrap" data-ms="dp"></div></div>
+  <div class="f-group"><label>Delivery Type</label><select id="fDoor"><option value="">All</option><option value="DOOR">Door</option><option value="GODOWN">Godown / other</option></select></div>
+  <div class="f-group"><label>Pickup</label><select id="fPick"><option value="">All</option><option value="Y">Pickup (expense ≠ 0)</option><option value="N">No pickup</option></select></div>
+  <div class="f-group"><label>Cost History</label><select id="fHist"><option value="">All</option><option value="Y">With history</option><option value="N">No Cost History</option></select></div>
+  <div class="f-group"><label>Benchmark Flag</label><select id="fFlag"><option value="">All</option><option value="Y">Flagged pairs</option><option value="N">Not flagged</option></select></div>
+  <button class="btn btn-sm" id="btnReset">Reset filters</button>
+</div>
+<div id="dataQualityBar" class="hide"></div>
+
+<main>
+  <section id="welcome" class="panel">
+    <h2>Load GR data</h2>
+    <div class="panel-sub">This dashboard is separate from the GR P&amp;L dashboard. It reads the same GR PNL Engine data and keeps it only in this browser.</div>
+    <div class="drop" id="drop"><b>Drop GR_PNL_DATA_MASTER .xlsx / .csv files here</b><br><span class="muted">or</span><br><button class="btn btn-primary" id="btnUpload2" style="margin-top:8px">Choose file(s)</button>
+      <div class="muted" style="margin-top:8px;font-size:11.5px">You can add several files at once (for example last year's history + last month). Same GR NO in two files: the later file wins.</div></div>
+    <ol>
+      <li><b>Upload</b>: the DASHBOARD_MASTER export (Tons &amp; ₹ Lacs) or a raw ERP file (kg &amp; ₹). Units are detected on their own.</li>
+      <li><b>Live engine</b>: the same Web App URL + API token as the GR P&amp;L dashboard (Google Sheet menu → GR PNL Engine → Set API token).</li>
+      <li>Pick the <b>Analysis Month</b>. History from Apr-2025 to the month before is the benchmark.</li>
+    </ol>
+  </section>
+
+  <div id="app" class="hide">
+    <div class="panel" id="cmpPanel">
+      <div class="panel-head"><div><h2 id="cmpTitle">FTL vs LTL</h2><div class="panel-sub">Each load type has its own benchmark. Cost, revenue and GP columns use GRs with cost history only.</div></div></div>
+      <div class="table-scroll" style="max-height:none"><table class="datatable cmp-table" id="cmpTable"></table></div>
+    </div>
+    <div class="kpi-grid" id="kpis"></div>
+
+    <section class="page active" id="page-zone">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Zone Summary <span class="muted" style="font-weight:500;font-size:12px" id="zoneSub"></span></h2>
+            <div class="panel-sub">Click ⊞ to drill down. The last level opens the GRs. Amounts in ₹ Lacs, weight in Tons.</div></div>
+          <div class="panel-tools">
+            <div class="lvl-picker" id="lvlPicker"></div>
+            <button class="btn btn-sm" id="btnExpand">⊞ Expand next level</button>
+            <button class="btn btn-sm" id="btnCollapse">⊟ Collapse all</button>
+            <button class="btn btn-sm" data-export="zone" data-fmt="xlsx">⬇ Excel</button>
+            <button class="btn btn-sm" data-export="zone" data-fmt="pdf">⬇ PDF</button>
+          </div>
+        </div>
+        <div class="table-scroll"><table class="datatable" id="zoneTable"></table></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-circle">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Circle Summary</h2><div class="panel-sub">One row per origin circle. Click a row to open its GRs. Click a header to sort.</div></div>
+          <div class="panel-tools">
+            <button class="btn btn-sm" data-export="circle" data-fmt="xlsx">⬇ Excel</button>
+            <button class="btn btn-sm" data-export="circle" data-fmt="pdf">⬇ PDF</button>
+          </div>
+        </div>
+        <div class="table-scroll"><table class="datatable" id="circleTable"></table></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-gr">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>GR Drill</h2><div class="panel-sub" id="grSub">Every GR of the month with its projected cost. ₹ in Rupees, weight in kg.</div></div>
+          <div class="panel-tools">
+            <span id="grScope" class="badge neu hide"></span>
+            <input class="search" id="grSearch" placeholder="Search GR No / consignor / branch / delivery point">
+            <button class="btn btn-sm" data-export="gr" data-fmt="xlsx">⬇ Excel</button>
+            <button class="btn btn-sm" data-export="gr" data-fmt="pdf">⬇ PDF</button>
+          </div>
+        </div>
+        <div class="table-scroll"><table class="datatable" id="grTable"></table></div>
+        <div class="pager" id="grPager"></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-bench">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Benchmark — Load Type + Origin Branch + Delivery Point</h2>
+            <div class="panel-sub" id="benchSub"></div></div>
+          <div class="panel-tools">
+            <input class="search" id="benchSearch" placeholder="Search branch / delivery point">
+            <button class="btn btn-sm" data-export="bench" data-fmt="xlsx">⬇ Excel</button>
+            <button class="btn btn-sm" data-export="bench" data-fmt="pdf">⬇ PDF</button>
+          </div>
+        </div>
+        <div class="table-scroll"><table class="datatable" id="benchTable"></table></div>
+        <div class="pager" id="benchPager"></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-src">
+      <div class="panel"><h2>Data Sources</h2><div class="panel-sub">History comes from the GR PNL Engine (and its half-year archive). New months come from the Drive folder "Projected cost": one file per month for Parivahan and one for Express. A monthly file replaces the engine rows of the same month and company.</div>
+      <div id="srcBody"></div></div>
+    </section>
+    <section class="page" id="page-defs">
+      <div class="panel">
+        <h2>How it is calculated</h2>
+        <div class="panel-sub">Same data as the GR P&amp;L dashboard. Ratios are always Σ ÷ Σ (weighted), never an average of GR ratios.</div>
+        <div class="logic">
+          <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month. Per <b>Load Type + Origin Branch + Delivery Point</b>:<br>Σ Total Expense ÷ Σ Actual Weight. FTL and LTL never mix.</div>
+          <div class="lg"><span class="n">2</span><b>Projected Cost</b> (each GR of the month)<br>Benchmark CPK × Actual Weight<br>+ ₹1 × Actual Weight if Delivery Type = DOOR<br>+ ₹1 × Actual Weight if Pickup Expense ≠ 0</div>
+          <div class="lg"><span class="n">3</span><b>No history</b><br>The pair has no GR (or zero weight) in the benchmark period → no fallback. The GR shows <span class="pill nh">No Cost History Available</span> and is kept out of cost, revenue and GP totals (counted in "No History").</div>
+          <div class="lg"><span class="n">4</span><b>Compare</b><br>Actual Cost = ERP Total Expense.<br>Variance = Actual − Projected. <span class="num-fav">Green</span> = actual below projection, <span class="num-adv">red</span> = above.</div>
+          <div class="lg"><span class="n">5</span><b>GP</b><br>Projected GP = Total Revenue (Total Freight) − Projected Cost.<br>Actual GP = Total Revenue − Actual Cost.<br>GP% = GP ÷ Revenue.</div>
+        </div>
+        <div class="panel-sub" style="margin-top:12px"><b>Benchmark flags</b> (information only, the benchmark is not changed): <span class="pill flag">High CPK</span> pair CPK is more than 3× the load type's overall CPK; <span class="pill flag">Thin history</span> fewer than 3 GRs in the benchmark period. Projected cost for flagged pairs may be unreliable.</div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="loader"><div class="box"><div id="loaderMsg">Loading…</div><div class="bar"><i></i></div></div></div>
+
+<script>
+'use strict';
+/* ============================================================
+   Project Cost Analysis — standalone dashboard
+   Data: GR PNL Engine master (upload or live token API). Nothing is sent anywhere.
+   ============================================================ */
+const DB_NAME='projcost_v1', STORE='kv', SNAP_KEY='rows', CFG_KEY='projcost_live_cfg';
+const LACS=1e5;
+const $=id=>document.getElementById(id);
+const S={ rows:[], src:'', range:'', lt:'LTL', page:'zone', months:[], filters:{company:new Set(),zone:new Set(),circle:new Set(),branch:new Set(),dest:new Set(),dp:new Set()},
+  levels:['zone','circle','branch','dp'], expanded:new Set(), grPage:0, grSort:{k:'proj',d:-1}, grScope:null, benchPage:0, benchSort:{k:'n',d:-1}, circleSort:{k:'rev',d:-1}, calc:null };
+const LEVELS=[{k:'company',n:'Company'},{k:'zone',n:'Zone'},{k:'circle',n:'Circle'},{k:'branch',n:'Origin Branch'},{k:'dest',n:'Destination'},{k:'dp',n:'Delivery Point'}];
+
+/* ---------- formats (same helpers as GR P&L dashboard) ---------- */
+function safeDiv(n,d){ if(!d||Math.abs(d)<1e-9) return 0; return n/d; }
+const nf2=new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const nf1=new Intl.NumberFormat('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1});
+const nf0=new Intl.NumberFormat('en-IN',{maximumFractionDigits:0});
+function fmtL(v){ return nf2.format((v||0)/LACS); }
+function fmtLacs(v){ return (v<0?'−':'')+'₹'+nf2.format(Math.abs(v||0)/LACS)+' L'; }
+function fmtRupee(v){ return (v<0?'−':'')+'₹'+nf0.format(Math.abs(Math.round(v||0))); }
+function fmtCount(v){ return nf0.format(v||0); }
+function fmtT(v){ return nf1.format((v||0)/1000); }
+function fmtPct(v){ return isFinite(v)?v.toFixed(1)+'%':'0.0%'; }
+function fmtCpk(v){ return isFinite(v)&&v?v.toFixed(2):'—'; }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function monLabel(m){ const [y,mm]=m.split('-'); return MN[+mm-1]+'-'+y; }
+function prevMonth(m){ let [y,mm]=m.split('-').map(Number); mm--; if(!mm){mm=12;y--;} return y+'-'+String(mm).padStart(2,'0'); }
+function fmtDate(iso){ return iso?iso.slice(8,10)+'-'+iso.slice(5,7)+'-'+iso.slice(0,4):''; }
+function cls(v,goodIfNeg){ if(!v) return ''; return (goodIfNeg? v<0 : v>0)?'num-fav':'num-adv'; }
+
+/* ---------- header mapping (same synonyms as GR P&L dashboard) ---------- */
+const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9%]/g,'');
+const SYN={
+  gr:['grno'], dt:['grdt','grdate','date'], lt:['loadtype'], zone:['bookingzone','originzone'], circle:['bookingcircle','origincircle'],
+  branch:['bookingbranch','origin','branch'], dzone:['destinationzone','destzone'], dcircle:['destinationcircle','destcircle'],
+  dest:['destination','destname'], dp:['deliverypoint'], cngr:['consignor','cngr'], cust:['customername','customer'],
+  dtype:['deliverytype'], aw:['aweight','actualweight'], cw:['cweight','chargedweight'], rev:['totalfreight','totalrevenue','tamount'],
+  exp:['totalexpense','totalexpenses'], pick:['pickupexpense'], company:['company']
+};
+function mapHeaders(headers){
+  const h=headers.map(norm), idx={};
+  for (const k in SYN){ for (const s of SYN[k]){ const i=h.indexOf(s); if(i>=0){ idx[k]=i; break; } } }
+  return idx;
+}
+const REQ=['gr','dt','lt','branch','dp','aw','rev','exp'];
+function toIso(v){
+  if (v==null||v==='') return '';
+  if (v instanceof Date && !isNaN(v)) return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
+  if (typeof v==='number'){ const d=new Date(Math.round((v-25569)*864e5)); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'); }
+  const s=String(v).trim();
+  let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[1]+'-'+m[2]+'-'+m[3];
+  m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+  return '';
+}
+const num=v=>{ if(typeof v==='number') return isFinite(v)?v:0; const n=parseFloat(String(v||'').replace(/,/g,'')); return isFinite(n)?n:0; };
+const txt=v=>{ const s=String(v==null?'':v).trim(); return s||'UNSPECIFIED'; };
+const coOf=v=>{ const u=String(v||'').toUpperCase(); return u.includes('PARIVAHAN')?'PARIVAHAN':u.includes('EXPRESS')?'EXPRESS':(u.trim()||'UNSPECIFIED'); };
+const keyGr=v=>String(v==null?'':v).trim().replace(/\.0+$/,'');
+/* Convert array rows → compact objects. scale: {w, m} multipliers to kg / ₹. */
+function convert(headers, arr, scale){
+  const ix=mapHeaders(headers), miss=REQ.filter(k=>ix[k]===undefined);
+  if (miss.length) throw new Error('Missing columns: '+miss.join(', ')+'. Found: '+headers.slice(0,12).join(', ')+'…');
+  if (!scale){ /* detect units: yield ₹/kg ~10 in kg/₹, ~0.1 in Tons/Lacs */
+    let r=0,w=0; for (let i=0;i<Math.min(arr.length,5000);i++){ r+=num(arr[i][ix.rev]); w+=num(arr[i][ix.cw!==undefined?ix.cw:ix.aw]); }
+    scale = safeDiv(r,w)<1 ? {w:1000,m:LACS,label:'Tons & ₹ Lacs'} : {w:1,m:1,label:'kg & ₹'};
+  }
+  const g=(r,k)=> ix[k]===undefined?'':r[ix[k]];
+  const out=[]; let bad=0;
+  for (const r of arr){
+    const dt=toIso(g(r,'dt')); const gr=keyGr(g(r,'gr'));
+    if (!dt||!gr){ bad++; continue; }
+    let lt=String(g(r,'lt')||'').trim().toUpperCase(); if (lt==='SML'||!lt) lt='LTL'; if (lt!=='FTL') lt='LTL';
+    out.push({ gr, dt, m:dt.slice(0,7), lt, zone:txt(g(r,'zone')).replace(/\s+RO$/,''), circle:txt(g(r,'circle')), branch:txt(g(r,'branch')),
+      dzone:txt(g(r,'dzone')), dcircle:txt(g(r,'dcircle')), dest:txt(g(r,'dest')), dp:txt(g(r,'dp')), cngr:txt(g(r,'cngr')),
+      company:coOf(g(r,'company')), dtype:String(g(r,'dtype')||'').trim().toUpperCase(), aw:num(g(r,'aw'))*scale.w, cw:num(g(r,'cw'))*scale.w,
+      rev:num(g(r,'rev'))*scale.m, exp:num(g(r,'exp'))*scale.m, pick:num(g(r,'pick'))*scale.m });
+  }
+  return { rows:out, bad, units:scale.label, hasPick: ix.pick!==undefined, hasDtype: ix.dtype!==undefined };
+}
+
+/* ---------- IndexedDB ---------- */
+function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open(DB_NAME,1); r.onupgradeneeded=()=>r.result.createObjectStore(STORE); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function idbGet(k){ const db=await idb(); return new Promise((res,rej)=>{ const q=db.transaction(STORE).objectStore(STORE).get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
+async function idbPut(k,v){ const db=await idb(); return new Promise((res,rej)=>{ const t=db.transaction(STORE,'readwrite'); t.objectStore(STORE).put(v,k); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); }
+async function idbDel(k){ try{ const db=await idb(); return new Promise(res=>{ const t=db.transaction(STORE,'readwrite'); t.objectStore(STORE).delete(k); t.oncomplete=()=>res(); t.onerror=()=>res(); }); }catch(e){} }
+
+function loading(msg){ $('loaderMsg').textContent=msg; $('loader').classList.add('show'); }
+function loaded(){ $('loader').classList.remove('show'); }
+const tick=()=>new Promise(r=>setTimeout(r,20));
+
+/* ---------- upload ---------- */
+async function readFiles(files){
+  const merged=new Map(S.rows.map(r=>[r.gr,r])); const notes=[];
+  try{
+    for (const f of files){
+      loading('Reading '+f.name+' ('+(f.size/1048576).toFixed(1)+' MB)… big Excel files take up to a minute.'); await tick();
+      const buf=await f.arrayBuffer();
+      const wb=XLSX.read(buf,{type:'array',cellDates:true,dense:true});
+      const sh=wb.SheetNames.find(n=>/master/i.test(n))||wb.SheetNames[0];
+      const arr=XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1,raw:true,defval:''});
+      let hi=arr.findIndex(r=>r.some(c=>norm(c)==='grno')); if (hi<0) throw new Error(f.name+': no "GR NO" header found');
+      const c=convert(arr[hi].map(String), arr.slice(hi+1));
+      c.rows.forEach(r=>merged.set(r.gr,r));
+      notes.push(f.name+': '+fmtCount(c.rows.length)+' GRs ('+c.units+')'+(c.hasPick?'':' ⚠ no PICKUP EXPENSE column')+(c.hasDtype?'':' ⚠ no DELIVERY TYPE column'));
+    }
+    S.rows=[...merged.values()]; S.src='Upload'; S.notes=notes;
+    loading('Saving in this browser…'); await tick();
+    await idbPut(SNAP_KEY,{rows:S.rows,src:S.src,notes,savedAt:Date.now()});
+  }catch(e){ alert('Could not read file: '+e.message); }
+  loaded(); start();
+}
+
+/* ---------- live engine (same token API as GR P&L dashboard, opened as a local file) ---------- */
+async function gunzipJson(b64){ const bin=atob(b64),u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i); return JSON.parse(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); }
+async function api(cfg,params){
+  const u=new URL(cfg.url); u.searchParams.set('token',cfg.token); Object.keys(params).forEach(k=>u.searchParams.set(k,params[k]));
+  const res=await fetch(u.toString(),{cache:'no-store',redirect:'follow'}); if(!res.ok) throw new Error('HTTP '+res.status);
+  let j=await res.json(); if (j&&j.enc==='gzip-b64') j=await gunzipJson(j.data);
+  if (j&&j.ok===false) throw new Error(j.error||'Server error'); return j;
+}
+async function liveLoad(){
+  let cfg={}; try{ cfg=JSON.parse(localStorage.getItem(CFG_KEY)||'{}'); }catch(e){}
+  const url=prompt('GR PNL Engine Web App URL (ends with /exec):',cfg.url||''); if(!url) return;
+  const token=prompt('API token (Google Sheet menu → GR PNL Engine → Set API token):',cfg.token||''); if(!token) return;
+  cfg={url:url.trim(),token:token.trim()}; try{ localStorage.setItem(CFG_KEY,JSON.stringify(cfg)); }catch(e){}
+  try{
+    loading('Connecting to the engine…');
+    const head=await api(cfg,{});
+    const parts=new Array(head.parts); let next=0,done=0;
+    const worker=async()=>{ while(next<head.parts){ const i=next++; parts[i]=(await api(cfg,{part:i,build:head.buildId})).rows; done++; loading('Downloading '+done+'/'+head.parts+'…'); } };
+    await Promise.all(Array.from({length:Math.min(6,head.parts)},worker));
+    const c=convert(head.headers,[].concat(...parts),{w:1,m:1,label:'kg & ₹'});
+    const merged=new Map(S.rows.filter(r=>S.src!=='Live').map(r=>[r.gr,r])); c.rows.forEach(r=>merged.set(r.gr,r));
+    S.rows=[...merged.values()]; S.src='Live engine'; S.notes=['Live engine: '+fmtCount(c.rows.length)+' GRs'];
+    await idbPut(SNAP_KEY,{rows:S.rows,src:S.src,notes:S.notes,savedAt:Date.now()});
+  }catch(e){ alert('Live load failed: '+e.message); }
+  loaded(); start();
+}
+
+/* ============================================================
+   Calculation
+   ============================================================ */
+/* Data provider: server (Apps Script link) or local (upload / live token) give the same shapes:
+   monthRows(m) → row objects of month m ; benchRows(from,to) → [lt, company, branch, dp, zone, circle, Σexp, Σaw, n] */
+const VIA_LINK = typeof google!=='undefined' && google.script && google.script.run ? true : false;
+function gas(fn,...args){ return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(e=>rej(new Error(e&&e.message||e)))[fn](...args)); }
+async function gasJson(fn,...args){ let j=JSON.parse(await gas(fn,...args)); if(j&&j.enc==='gzip-b64') j=await gunzipJson(j.data); if(j&&j.ok===false) throw new Error(j.error||'Server error'); return j; }
+const fromCompact=a=>({gr:a[0],dt:a[1],m:a[1].slice(0,7),lt:a[2],company:a[3],zone:a[4],circle:a[5],branch:a[6],dest:a[7],dp:a[8],cngr:a[9],dtype:a[10],aw:a[11],rev:a[12],exp:a[13],pick:a[14]});
+const monthCache=new Map();
+async function monthRows(m){
+  if (!VIA_LINK) return S.rows.filter(r=>r.m===m);
+  if (!monthCache.has(m)){ const j=await gasJson('pcMonth',m); monthCache.set(m,(Array.isArray(j)?j:(j.rows||[])).map(fromCompact)); }
+  return monthCache.get(m);
+}
+async function benchRows(from,to){
+  if (VIA_LINK) return (await gasJson('pcBench',from,to)).rows;
+  const agg=new Map();
+  for (const r of S.rows){ if(r.m<from||r.m>to) continue; const k=r.lt+'|'+r.company+'|'+r.branch+'|'+r.dp; let a=agg.get(k);
+    if(!a){ a=[r.lt,r.company,r.branch,r.dp,r.zone,r.circle,0,0,0]; agg.set(k,a); } a[6]+=r.exp; a[7]+=r.aw; a[8]++; }
+  return [...agg.values()];
+}
+async function compute(){
+  const M=$('fMonth').value, from=$('fBenchFrom').value, to=prevMonth(M), byCo=$('fBenchKey').value==='CO';
+  $('fBenchTo').value=monLabel(to);
+  const [rowsM, agg]=await Promise.all([monthRows(M), benchRows(from,to)]);
+  const bkey=(lt,co,br,dp)=>byCo? lt+'|'+co+'|'+br+'|'+dp : lt+'|'+br+'|'+dp;
+  const bench=new Map(), ltTot={FTL:{e:0,w:0},LTL:{e:0,w:0}};
+  for (const a of agg){
+    const k=bkey(a[0],a[1],a[2],a[3]); let b=bench.get(k);
+    if(!b){ b={lt:a[0],company:byCo?a[1]:'',companies:new Set(),branch:a[2],dp:a[3],zone:a[4],circle:a[5],e:0,w:0,n:0,cur:0}; bench.set(k,b); }
+    b.companies.add(a[1]); b.e+=a[6]; b.w+=a[7]; b.n+=a[8]; ltTot[a[0]].e+=a[6]; ltTot[a[0]].w+=a[7];
+  }
+  const ltCpk={FTL:safeDiv(ltTot.FTL.e,ltTot.FTL.w),LTL:safeDiv(ltTot.LTL.e,ltTot.LTL.w)};
+  for (const b of bench.values()){
+    b.cpk=b.w>0?b.e/b.w:null; b.flags=[]; b.co=[...b.companies].join(', ');
+    if (b.cpk!=null && ltCpk[b.lt] && b.cpk>3*ltCpk[b.lt]) b.flags.push('High CPK');
+    if (b.n<3) b.flags.push('Thin history');
+  }
+  const cur=[];
+  for (const r of rowsM){
+    const b=bench.get(bkey(r.lt,r.company,r.branch,r.dp));
+    const door=r.dtype==='DOOR', pick=Math.abs(r.pick)>1e-9;
+    const g={r, door, pick, b:b&&b.cpk!=null?b:null};
+    if (g.b){ b.cur++; g.cpk=b.cpk; g.base=b.cpk*r.aw; g.dd=door?r.aw:0; g.pk=pick?r.aw:0; g.proj=g.base+g.dd+g.pk; g.flag=b.flags.join(' · '); }
+    cur.push(g);
+  }
+  S.calc={M,from,to,bench,ltCpk,cur,byCo};
+}
+function inFilter(g, skipLt){
+  const r=g.r,f=S.filters;
+  if (!skipLt && S.lt!=='ALL' && r.lt!==S.lt) return false;
+  if (f.company.size&&!f.company.has(r.company)) return false;
+  if (f.zone.size&&!f.zone.has(r.zone)) return false;
+  if (f.circle.size&&!f.circle.has(r.circle)) return false;
+  if (f.branch.size&&!f.branch.has(r.branch)) return false;
+  if (f.dest.size&&!f.dest.has(r.dest)) return false;
+  if (f.dp.size&&!f.dp.has(r.dp)) return false;
+  const d=$('fDoor').value; if (d==='DOOR'&&!g.door) return false; if (d==='GODOWN'&&g.door) return false;
+  const p=$('fPick').value; if (p==='Y'&&!g.pick) return false; if (p==='N'&&g.pick) return false;
+  const h=$('fHist').value; if (h==='Y'&&!g.b) return false; if (h==='N'&&g.b) return false;
+  const fl=$('fFlag').value; if (fl==='Y'&&!(g.b&&g.flag)) return false; if (fl==='N'&&g.b&&g.flag) return false;
+  return true;
+}
+function filtered(skipLt){ return S.calc.cur.filter(g=>inFilter(g,skipLt)); }
+function agg(list){
+  const a={n:0,nh:0,nhRev:0,door:0,pick:0,aw:0,awAll:0,rev:0,revAll:0,proj:0,act:0,flag:0};
+  for (const g of list){
+    a.n++; a.revAll+=g.r.rev; a.awAll+=g.r.aw; if(g.door)a.door++; if(g.pick)a.pick++;
+    if (!g.b){ a.nh++; a.nhRev+=g.r.rev; continue; }
+    a.aw+=g.r.aw; a.rev+=g.r.rev; a.proj+=g.proj; a.act+=g.r.exp; if(g.flag)a.flag++;
+  }
+  a.varc=a.act-a.proj; a.pgp=a.rev-a.proj; a.agp=a.rev-a.act;
+  a.pgpp=safeDiv(a.pgp,a.rev)*100; a.agpp=safeDiv(a.agp,a.rev)*100; a.pcpk=safeDiv(a.proj,a.aw); a.acpk=safeDiv(a.act,a.aw);
+  return a;
+}
+
+/* ---------- measure columns shared by summaries ---------- */
+const MEAS=[
+  {k:'n',h:'GRs',f:a=>fmtCount(a.n),x:a=>a.n},
+  {k:'nh',h:'No History',u:'GRs',f:a=>a.nh?`<span class="num-adv">${fmtCount(a.nh)}</span>`:'0',x:a=>a.nh},
+  {k:'door',h:'Door Dlv',u:'GRs',f:a=>fmtCount(a.door),x:a=>a.door},
+  {k:'pick',h:'Pickup',u:'GRs',f:a=>fmtCount(a.pick),x:a=>a.pick},
+  {k:'aw',h:'AWeight',u:'Tons',f:a=>fmtT(a.aw),x:a=>+(a.aw/1000).toFixed(3)},
+  {k:'rev',h:'Total Revenue',u:'₹ Lacs · history GRs',f:a=>fmtL(a.rev),x:a=>+(a.rev/LACS).toFixed(2)},
+  {k:'proj',h:'Projected Cost',u:'₹ Lacs',c:1,f:a=>fmtL(a.proj),x:a=>+(a.proj/LACS).toFixed(2)},
+  {k:'act',h:'Actual Cost',u:'₹ Lacs',f:a=>fmtL(a.act),x:a=>+(a.act/LACS).toFixed(2)},
+  {k:'varc',h:'Variance',u:'Act − Proj, ₹ L',f:a=>`<span class="${cls(a.varc,true)}">${fmtL(a.varc)}</span>`,x:a=>+(a.varc/LACS).toFixed(2)},
+  {k:'pcpk',h:'Proj CPK',u:'₹/kg',c:1,f:a=>fmtCpk(a.pcpk),x:a=>+a.pcpk.toFixed(2)},
+  {k:'acpk',h:'Actual CPK',u:'₹/kg',f:a=>fmtCpk(a.acpk),x:a=>+a.acpk.toFixed(2)},
+  {k:'pgp',h:'Projected GP',u:'₹ Lacs',c:1,f:a=>`<span class="${cls(a.pgp)}">${fmtL(a.pgp)}</span>`,x:a=>+(a.pgp/LACS).toFixed(2)},
+  {k:'pgpp',h:'Proj GP%',c:1,f:a=>`<span class="${cls(a.pgpp)}">${fmtPct(a.pgpp)}</span>`,x:a=>+a.pgpp.toFixed(2)},
+  {k:'agp',h:'Actual GP',u:'₹ Lacs',f:a=>`<span class="${cls(a.agp)}">${fmtL(a.agp)}</span>`,x:a=>+(a.agp/LACS).toFixed(2)},
+  {k:'agpp',h:'Actual GP%',f:a=>`<span class="${cls(a.agpp)}">${fmtPct(a.agpp)}</span>`,x:a=>+a.agpp.toFixed(2)},
+  {k:'nhRev',h:'No-History Revenue',u:'₹ Lacs',f:a=>fmtL(a.nhRev),x:a=>+(a.nhRev/LACS).toFixed(2)}
+];
+const th=(m,extra='')=>`<th class="${m.c?'calc':''} ${extra}" data-k="${m.k}">${m.h}${m.u?`<span class="unit-head">${m.u}</span>`:''}</th>`;
+const tds=a=>MEAS.map(m=>`<td>${m.f(a)}</td>`).join('');
+
+/* ---------- KPI cards + FTL vs LTL ---------- */
+function renderTop(){
+  const all=filtered(true), M=S.calc.M;
+  const ltName=S.lt==='ALL'?'FTL + LTL':S.lt;
+  $('cmpTitle').textContent='FTL vs LTL — '+monLabel(M);
+  const rowsC=['FTL','LTL'].map(lt=>{ const a=agg(all.filter(g=>g.r.lt===lt)); const pairs=[...S.calc.bench.values()].filter(b=>b.lt===lt).length;
+    return `<tr class="${S.lt===lt?'lvl0':''}" style="${S.lt===lt?'background:var(--blue-light)':''}"><td class="l"><span class="pill ${lt.toLowerCase()}">${lt}</span></td><td>${fmtCount(pairs)}</td>${tds(a)}</tr>`; }).join('');
+  const t=agg(all);
+  $('cmpTable').innerHTML=`<thead><tr><th class="l">Load Type</th><th>Benchmark Pairs</th>${MEAS.map(m=>th(m)).join('')}</tr></thead><tbody>${rowsC}</tbody><tfoot><tr><td class="l">Total</td><td>${fmtCount(S.calc.bench.size)}</td>${tds(t)}</tr></tfoot>`;
+  const a=agg(filtered());
+  const card=(t,v,f,c,tip)=>`<div class="kpi-card ${c}" title="${esc(tip||'')}"><h3>${t}</h3><div class="kv">${v}</div><div class="kpi-foot">${f}</div></div>`;
+  $('kpis').innerHTML=[
+    card('GR Count · '+ltName,fmtCount(a.n),fmtCount(a.n-a.nh)+' with history · '+fmtCount(a.nh)+' no history','grey'),
+    card('Projected Cost',fmtLacs(a.proj),'Proj CPK ₹'+a.pcpk.toFixed(2)+'/kg','amber',fmtRupee(a.proj)),
+    card('Actual Cost (ERP)',fmtLacs(a.act),'Actual CPK ₹'+a.acpk.toFixed(2)+'/kg','amber',fmtRupee(a.act)),
+    card('Variance (Actual − Proj)',`<span class="${cls(a.varc,true)}">${fmtLacs(a.varc)}</span>`,(safeDiv(a.varc,a.proj)*100>=0?'+':'')+(safeDiv(a.varc,a.proj)*100).toFixed(1)+'% vs projected · '+(a.varc<=0?'Favourable':'Adverse'),a.varc<=0?'fav':'adv',fmtRupee(a.varc)),
+    card('Total Revenue',fmtLacs(a.rev),'GRs with history · all GRs '+fmtLacs(a.revAll),'blue',fmtRupee(a.rev)),
+    card('Projected GP',`<span class="${cls(a.pgp)}">${fmtLacs(a.pgp)}</span>`,'Proj GP% '+fmtPct(a.pgpp),a.pgp>=0?'fav':'adv',fmtRupee(a.pgp)),
+    card('Actual GP',`<span class="${cls(a.agp)}">${fmtLacs(a.agp)}</span>`,'Actual GP% '+fmtPct(a.agpp),a.agp>=0?'fav':'adv',fmtRupee(a.agp)),
+    card('No Cost History',fmtCount(a.nh)+' GRs',fmtLacs(a.nhRev)+' revenue not projected',a.nh?'adv':'grey')
+  ].join('');
+}
+
+/* ---------- 1 · Zone summary (hierarchy) ---------- */
+function groupBy(list,k){ const m=new Map(); for(const g of list){ const v=g.r[k]; let a=m.get(v); if(!a){a=[];m.set(v,a);} a.push(g);} return m; }
+function renderLvlPicker(){
+  $('lvlPicker').innerHTML='<b style="color:var(--navy);margin-right:4px">Levels:</b>'+LEVELS.map((l,i)=>`<span class="lv ${S.levels.includes(l.k)?'on':''}" data-lv="${l.k}">${l.n}</span>${i<LEVELS.length-1?'<span class="arrow">›</span>':''}`).join('')+'<span class="arrow">›</span><span class="lv on" style="cursor:default">GR</span>';
+}
+function renderZone(){
+  const list=filtered(), lv=S.levels, out=[], exportRows=[];
+  $('zoneSub').textContent='· '+(S.lt==='ALL'?'FTL + LTL':S.lt)+' · '+monLabel(S.calc.M);
+  const sortRev=(a,b)=>b[1].rev-a[1].rev;
+  const walk=(items,depth,path)=>{
+    const k=lv[depth];
+    const groups=[...groupBy(items,k).entries()].map(([v,g])=>[v,agg(g),g]).sort((a,b)=>b[1].revAll-a[1].revAll);
+    for (const [v,a,g] of groups){
+      const p=path+'¦'+v, open=S.expanded.has(p);
+      out.push(`<tr class="lvl${depth}"><td class="l sticky" style="padding-left:${10+depth*18}px"><button class="hier-toggle" data-p="${esc(p)}">${open?'⊟':'⊞'}</button>${esc(v)}<span class="lvl-tag">${LEVELS.find(x=>x.k===k).n}</span></td>${tds(a)}</tr>`);
+      exportRows.push([ '  '.repeat(depth)+v, LEVELS.find(x=>x.k===k).n, ...MEAS.map(m=>m.x(a)) ]);
+      if (!open) continue;
+      if (depth+1<lv.length) walk(g,depth+1,p);
+      else {
+        const grs=g.slice().sort((x,y)=>y.r.rev-x.r.rev), show=grs.slice(0,25);
+        for (const x of show) out.push(grInline(x,depth+1));
+        if (grs.length>25) out.push(`<tr class="morerow"><td class="l sticky" style="padding-left:${28+depth*18}px" data-scope="${esc(p)}" colspan="1">… ${grs.length-25} more GRs → open all in GR Drill</td><td colspan="${MEAS.length}"></td></tr>`);
+      }
+    }
+  };
+  if (lv.length) walk(list,0,'');
+  const t=agg(list);
+  $('zoneTable').innerHTML=`<thead><tr><th class="l sticky">${lv.map(k=>LEVELS.find(x=>x.k===k).n).join(' › ')} › GR</th>${MEAS.map(m=>th(m)).join('')}</tr></thead><tbody>${out.join('')}</tbody><tfoot><tr><td class="l sticky">Grand Total</td>${tds(t)}</tr></tfoot>`;
+  S.zoneExport={head:['Name','Level',...MEAS.map(m=>m.h+(m.u?' ('+m.u+')':''))],rows:[...exportRows,['Grand Total','',...MEAS.map(m=>m.x(t))]]};
+}
+function grInline(g,depth){
+  const r=g.r, a=agg([g]);
+  const label=`${r.gr} · ${esc(r.cngr.slice(0,24))} · <span class="pill ${g.door?'door':'gd'}">${g.door?'DOOR':(r.dtype||'—')}</span>${g.pick?' <span class="pill flag">PICKUP</span>':''}${g.b?'':' <span class="pill nh">No Cost History Available</span>'}${g.flag?` <span class="pill flag" title="${esc(g.flag)}">⚠</span>`:''}`;
+  return `<tr class="grrow"><td class="l sticky" style="padding-left:${12+depth*18}px">${label}</td>${tds(a)}</tr>`;
+}
+
+/* ---------- 2 · Circle summary ---------- */
+function renderCircle(){
+  const list=filtered(), m=new Map();
+  for (const g of list){ const k=g.r.zone+'|'+g.r.circle; let a=m.get(k); if(!a){a={zone:g.r.zone,circle:g.r.circle,l:[]};m.set(k,a);} a.l.push(g); }
+  let rows=[...m.values()].map(x=>Object.assign(x,{a:agg(x.l)}));
+  const sk=S.circleSort; rows.sort((x,y)=> sk.k==='zone'||sk.k==='circle' ? sk.d*String(x[sk.k]).localeCompare(String(y[sk.k])) : sk.d*((x.a[sk.k]||0)-(y.a[sk.k]||0)));
+  const t=agg(list), arrow=k=>sk.k===k?(sk.d>0?' ▲':' ▼'):'';
+  $('circleTable').innerHTML=`<thead><tr><th class="l sticky" data-k="circle" style="min-width:200px">Circle${arrow('circle')}</th><th class="l" data-k="zone">Zone${arrow('zone')}</th>${MEAS.map(mm=>th(Object.assign({},mm,{h:mm.h+arrow(mm.k)}))).join('')}</tr></thead>
+   <tbody>${rows.map(x=>`<tr data-circle="${esc(x.circle)}" style="cursor:pointer"><td class="l sticky" style="min-width:200px">${esc(x.circle)}</td><td class="l">${esc(x.zone)}</td>${tds(x.a)}</tr>`).join('')}</tbody>
+   <tfoot><tr><td class="l sticky">Grand Total</td><td class="l">${rows.length} circles</td>${tds(t)}</tr></tfoot>`;
+  S.circleExport={head:['Circle','Zone',...MEAS.map(m=>m.h+(m.u?' ('+m.u+')':''))],rows:[...rows.map(x=>[x.circle,x.zone,...MEAS.map(m=>m.x(x.a))]),['Grand Total','',...MEAS.map(m=>m.x(t))]]};
+}
+
+/* ---------- 3 · GR drill ---------- */
+const GRC=[
+  {k:'gr',h:'GR No',l:1,v:g=>g.r.gr},{k:'dt',h:'GR Date',v:g=>g.r.dt,f:g=>fmtDate(g.r.dt)},{k:'lt',h:'Load',v:g=>g.r.lt,f:g=>`<span class="pill ${g.r.lt.toLowerCase()}">${g.r.lt}</span>`},
+  {k:'company',h:'Company',l:1,v:g=>g.r.company},{k:'zone',h:'Zone',l:1,v:g=>g.r.zone},{k:'circle',h:'Circle',l:1,v:g=>g.r.circle},{k:'branch',h:'Origin Branch',l:1,v:g=>g.r.branch},
+  {k:'dest',h:'Destination',l:1,v:g=>g.r.dest},{k:'dp',h:'Delivery Point',l:1,v:g=>g.r.dp},{k:'cngr',h:'Consignor',l:1,v:g=>g.r.cngr,f:g=>esc(g.r.cngr.slice(0,28))},
+  {k:'dtype',h:'Delivery Type',v:g=>g.r.dtype,f:g=>`<span class="pill ${g.door?'door':'gd'}">${esc(g.r.dtype||'—')}</span>`},
+  {k:'pick',h:'Pickup Exp',u:'₹',v:g=>g.r.pick,f:g=>g.pick?fmtRupee(g.r.pick):'0'},
+  {k:'aw',h:'AWeight',u:'kg',v:g=>g.r.aw,f:g=>fmtCount(g.r.aw)},
+  {k:'cpk',h:'Bench CPK',u:'₹/kg',c:1,v:g=>g.b?g.cpk:-1,f:g=>g.b?g.cpk.toFixed(2):'—',x:g=>g.b?+g.cpk.toFixed(4):''},
+  {k:'base',h:'CPK × AWt',u:'₹',c:1,v:g=>g.b?g.base:-1,f:g=>g.b?fmtRupee(g.base):'—',x:g=>g.b?Math.round(g.base):''},
+  {k:'dd',h:'+ Door ₹1/kg',u:'₹',c:1,v:g=>g.b?g.dd:-1,f:g=>g.b?fmtRupee(g.dd):'—',x:g=>g.b?Math.round(g.dd):''},
+  {k:'pk',h:'+ Pickup ₹1/kg',u:'₹',c:1,v:g=>g.b?g.pk:-1,f:g=>g.b?fmtRupee(g.pk):'—',x:g=>g.b?Math.round(g.pk):''},
+  {k:'proj',h:'Projected Cost',u:'₹',c:1,v:g=>g.b?g.proj:-1,f:g=>g.b?`<b>${fmtRupee(g.proj)}</b>`:'<span class="pill nh">No Cost History Available</span>',x:g=>g.b?Math.round(g.proj):'No Cost History Available'},
+  {k:'exp',h:'Actual Cost',u:'₹',v:g=>g.r.exp,f:g=>fmtRupee(g.r.exp),x:g=>Math.round(g.r.exp)},
+  {k:'varc',h:'Variance',u:'Act − Proj',v:g=>g.b?g.r.exp-g.proj:0,f:g=>g.b?`<span class="${cls(g.r.exp-g.proj,true)}">${fmtRupee(g.r.exp-g.proj)}</span>`:'',x:g=>g.b?Math.round(g.r.exp-g.proj):''},
+  {k:'rev',h:'Total Revenue',u:'₹',v:g=>g.r.rev,f:g=>fmtRupee(g.r.rev),x:g=>Math.round(g.r.rev)},
+  {k:'pgp',h:'Projected GP',u:'₹',c:1,v:g=>g.b?g.r.rev-g.proj:0,f:g=>g.b?`<span class="${cls(g.r.rev-g.proj)}">${fmtRupee(g.r.rev-g.proj)}</span>`:'—',x:g=>g.b?Math.round(g.r.rev-g.proj):''},
+  {k:'agp',h:'Actual GP',u:'₹',v:g=>g.r.rev-g.r.exp,f:g=>`<span class="${cls(g.r.rev-g.r.exp)}">${fmtRupee(g.r.rev-g.r.exp)}</span>`,x:g=>Math.round(g.r.rev-g.r.exp)},
+  {k:'flag',h:'Benchmark Flag',l:1,v:g=>g.flag||'',f:g=>g.flag?`<span class="pill flag">${esc(g.flag)}</span>`:''}
+];
+function grList(){
+  let list=filtered();
+  if (S.grScope){ const sc=S.grScope; list=list.filter(g=>sc.every(([k,v])=>g.r[k]===v)); }
+  const q=$('grSearch').value.trim().toUpperCase();
+  if (q) list=list.filter(g=>(g.r.gr+' '+g.r.cngr+' '+g.r.branch+' '+g.r.dp+' '+g.r.dest).toUpperCase().includes(q));
+  const c=GRC.find(x=>x.k===S.grSort.k), d=S.grSort.d;
+  list.sort((a,b)=>{ const x=c.v(a),y=c.v(b); return typeof x==='string'? d*x.localeCompare(y) : d*(x-y); });
+  return list;
+}
+function renderGr(){
+  const list=grList(), PS=100, pages=Math.max(1,Math.ceil(list.length/PS)); if (S.grPage>=pages) S.grPage=0;
+  const sl=list.slice(S.grPage*PS,(S.grPage+1)*PS), arrow=k=>S.grSort.k===k?(S.grSort.d>0?' ▲':' ▼'):'';
+  const scope=$('grScope'); if (S.grScope){ scope.classList.remove('hide'); scope.innerHTML=S.grScope.map(x=>esc(x[1])).join(' › ')+' <a href="#" id="grScopeClear" style="color:var(--red);margin-left:6px">✕</a>'; } else scope.classList.add('hide');
+  const t=agg(list);
+  $('grTable').innerHTML=`<thead><tr>${GRC.map(c=>`<th class="${c.l?'l':''} ${c.c?'calc':''}" data-k="${c.k}">${c.h}${arrow(c.k)}${c.u?`<span class="unit-head">${c.u}</span>`:''}</th>`).join('')}</tr></thead>
+  <tbody>${sl.map(g=>`<tr${g.b?'':' style="background:#fffafa"'}>${GRC.map(c=>`<td class="${c.l?'l':''}">${c.f?c.f(g):esc(c.v(g))}</td>`).join('')}</tr>`).join('')}</tbody>
+  <tfoot><tr><td class="l">Total</td><td colspan="11" class="l">${fmtCount(t.n)} GRs · ${fmtCount(t.nh)} no history</td><td>${fmtCount(t.awAll)}</td><td>${fmtCpk(t.pcpk)}</td><td></td><td></td><td></td><td>${fmtRupee(t.proj)}</td><td>${fmtRupee(t.act)}</td><td><span class="${cls(t.varc,true)}">${fmtRupee(t.varc)}</span></td><td>${fmtRupee(t.revAll)}</td><td>${fmtRupee(t.pgp)}</td><td>${fmtRupee(t.revAll-list.reduce((s,g)=>s+g.r.exp,0))}</td><td></td></tr></tfoot>`;
+  $('grPager').innerHTML=`${fmtCount(list.length)} GRs · page ${S.grPage+1} of ${pages} <button class="btn btn-sm" data-gp="-1" ${S.grPage?'':'disabled'}>‹ Prev</button><button class="btn btn-sm" data-gp="1" ${S.grPage<pages-1?'':'disabled'}>Next ›</button>`;
+  S.grExportList=list;
+}
+
+/* ---------- 4 · Benchmark ---------- */
+const BC=[
+  {k:'lt',h:'Load',v:b=>b.lt,f:b=>`<span class="pill ${b.lt.toLowerCase()}">${b.lt}</span>`},{k:'co',h:'Company',l:1,v:b=>b.co},{k:'zone',h:'Zone',l:1,v:b=>b.zone},{k:'circle',h:'Circle',l:1,v:b=>b.circle},
+  {k:'branch',h:'Origin Branch',l:1,v:b=>b.branch},{k:'dp',h:'Delivery Point',l:1,v:b=>b.dp},
+  {k:'n',h:'History GRs',v:b=>b.n,f:b=>fmtCount(b.n)},{k:'w',h:'Σ AWeight',u:'kg',v:b=>b.w,f:b=>fmtCount(b.w)},
+  {k:'e',h:'Σ Total Expense',u:'₹',v:b=>b.e,f:b=>fmtRupee(b.e)},{k:'cpk',h:'Benchmark CPK',u:'₹/kg',c:1,v:b=>b.cpk==null?-1:b.cpk,f:b=>b.cpk==null?'—':`<b>${b.cpk.toFixed(2)}</b>`},
+  {k:'cur',h:'GRs this month',v:b=>b.cur,f:b=>fmtCount(b.cur)},{k:'flags',h:'Flag',l:1,v:b=>b.flags.join(' · '),f:b=>b.flags.map(x=>`<span class="pill flag">${x}</span>`).join(' ')}
+];
+function renderBench(){
+  const f=S.filters, q=$('benchSearch').value.trim().toUpperCase(), fl=$('fFlag').value;
+  let list=[...S.calc.bench.values()].filter(b=>(S.lt==='ALL'||b.lt===S.lt)&&(!f.company.size||[...b.companies].some(c=>f.company.has(c)))&&(!f.zone.size||f.zone.has(b.zone))&&(!f.circle.size||f.circle.has(b.circle))&&(!f.branch.size||f.branch.has(b.branch))&&(!f.dp.size||f.dp.has(b.dp))
+    &&(!q||(b.branch+' '+b.dp).toUpperCase().includes(q))&&(fl!=='Y'||b.flags.length)&&(fl!=='N'||!b.flags.length));
+  const c=BC.find(x=>x.k===S.benchSort.k), d=S.benchSort.d;
+  list.sort((a,b)=>{ const x=c.v(a),y=c.v(b); return typeof x==='string'? d*x.localeCompare(y) : d*(x-y); });
+  const PS=100, pages=Math.max(1,Math.ceil(list.length/PS)); if (S.benchPage>=pages) S.benchPage=0;
+  const arrow=k=>S.benchSort.k===k?(S.benchSort.d>0?' ▲':' ▼'):'';
+  $('benchSub').innerHTML=`History ${monLabel(S.calc.from)} → ${monLabel(S.calc.to)} · overall CPK: FTL ₹${S.calc.ltCpk.FTL.toFixed(2)}/kg, LTL ₹${S.calc.ltCpk.LTL.toFixed(2)}/kg · ${fmtCount(list.length)} pairs · ${fmtCount(list.filter(b=>b.flags.length).length)} flagged`;
+  $('benchTable').innerHTML=`<thead><tr>${BC.map(c=>`<th class="${c.l?'l':''} ${c.c?'calc':''}" data-k="${c.k}">${c.h}${arrow(c.k)}${c.u?`<span class="unit-head">${c.u}</span>`:''}</th>`).join('')}</tr></thead>
+  <tbody>${list.slice(S.benchPage*PS,(S.benchPage+1)*PS).map(b=>`<tr>${BC.map(c=>`<td class="${c.l?'l':''}">${c.f?c.f(b):esc(c.v(b))}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  $('benchPager').innerHTML=`page ${S.benchPage+1} of ${pages} <button class="btn btn-sm" data-bp="-1" ${S.benchPage?'':'disabled'}>‹ Prev</button><button class="btn btn-sm" data-bp="1" ${S.benchPage<pages-1?'':'disabled'}>Next ›</button>`;
+  S.benchExportList=list;
+}
+
+/* ---------- 6 · Data sources ---------- */
+function renderSrc(){
+  if (!VIA_LINK){ $('srcBody').innerHTML='<div class="panel-sub">Opened as a local file: data = '+esc(S.src)+'.</div>'+(S.notes||[]).map(n=>'<div>'+esc(n)+'</div>').join(''); return; }
+  const m=S.meta, e=m.engine||{};
+  const months=m.months.map(x=>`<tr><td class="l">${monLabel(x.m)}</td><td>${fmtCount(x.rows)}</td><td class="l">${Object.keys(x.src||{}).sort().map(k=>`<span class="pill ${k.startsWith('FILE')?'door':'gd'}">${esc(k)} ${fmtCount(x.src[k])}</span>`).join(' ')}</td></tr>`).join('');
+  const files=(m.files||[]).map(f=>`<tr><td class="l">${esc(f.name)}</td><td class="l">${esc(f.company)}</td><td class="l">${(f.months||[]).map(monLabel).join(', ')}</td><td>${fmtCount(f.rows)}</td><td class="l">${esc(f.note||'')}</td></tr>`).join('')||'<tr><td class="l" colspan="5">No file in the Projected cost folder yet.</td></tr>';
+  $('srcBody').innerHTML=`<div class="panel-sub">Last refresh: <b>${m.refreshedAt?new Date(m.refreshedAt).toLocaleString('en-IN'):'—'}</b>${m.running?' · <span class="num-adv">refresh still running</span>':''} · Engine months: <b>${(e.months||[]).length?monLabel(e.months[0])+' → '+monLabel(e.months[e.months.length-1]):'not connected'}</b> · Archive files: <b>${esc((m.archive||[]).join(', ')||'none')}</b></div>
+   <h2 style="margin-top:12px">Files in the Projected cost folder</h2><div class="table-scroll" style="max-height:300px"><table class="datatable"><thead><tr><th class="l">File</th><th class="l">Company</th><th class="l">Months</th><th>GRs</th><th class="l">Note</th></tr></thead><tbody>${files}</tbody></table></div>
+   <h2 style="margin-top:12px">Months available</h2><div class="table-scroll" style="max-height:420px"><table class="datatable"><thead><tr><th class="l">Month</th><th>GRs</th><th class="l">Source</th></tr></thead><tbody>${months}</tbody></table></div>
+   <h2 style="margin-top:12px">Refresh log</h2><pre style="font-size:11px;white-space:pre-wrap;color:var(--muted)">${esc((m.log||[]).join('\n'))}</pre>`;
+}
+
+/* ---------- multi-select filters ---------- */
+function buildMs(){
+  document.querySelectorAll('[data-ms]').forEach(w=>{
+    const k=w.dataset.ms;
+    w.innerHTML=`<button class="ms-btn"><span>All</span><span>▾</span></button><div class="ms-panel"><input class="ms-search" placeholder="Search…"><div class="ms-list"></div><div class="ms-actions"><a data-a="clear">Clear</a><a data-a="close">Done</a></div></div>`;
+    const btn=w.querySelector('.ms-btn'), panel=w.querySelector('.ms-panel'), listEl=w.querySelector('.ms-list'), search=w.querySelector('.ms-search');
+    const fill=()=>{
+      const others=S.calc.cur.filter(g=>{ const save=S.filters[k]; S.filters[k]=new Set(); const ok=inFilter(g); S.filters[k]=save; return ok; });
+      const vals=[...new Set(others.map(g=>g.r[k]))].sort(); const q=search.value.trim().toUpperCase();
+      listEl.innerHTML=vals.filter(v=>!q||v.toUpperCase().includes(q)).slice(0,400).map(v=>`<label class="ms-item"><input type="checkbox" value="${esc(v)}" ${S.filters[k].has(v)?'checked':''}>${esc(v)}</label>`).join('')||'<div class="muted" style="padding:6px">No values</div>';
+    };
+    btn.onclick=e=>{ e.stopPropagation(); document.querySelectorAll('.ms-panel.open').forEach(p=>{ if(p!==panel)p.classList.remove('open'); }); panel.classList.toggle('open'); if(panel.classList.contains('open')){ search.value=''; fill(); search.focus(); } };
+    panel.onclick=e=>e.stopPropagation();
+    search.oninput=fill;
+    listEl.onchange=e=>{ const v=e.target.value; if(e.target.checked) S.filters[k].add(v); else S.filters[k].delete(v); msLabel(w,k); refresh(); };
+    panel.querySelector('[data-a=clear]').onclick=()=>{ S.filters[k].clear(); msLabel(w,k); fill(); refresh(); };
+    panel.querySelector('[data-a=close]').onclick=()=>panel.classList.remove('open');
+  });
+  document.addEventListener('click',()=>document.querySelectorAll('.ms-panel.open').forEach(p=>p.classList.remove('open')));
+}
+function msLabel(w,k){ const s=S.filters[k], b=w.querySelector('.ms-btn'); b.classList.toggle('active-filter',s.size>0); b.firstChild.textContent=s.size?(s.size===1?[...s][0]:s.size+' selected'):'All'; }
+
+/* ---------- export ---------- */
+function exportData(which){
+  if (which==='zone') return S.zoneExport;
+  if (which==='circle') return S.circleExport;
+  if (which==='gr') return {head:GRC.map(c=>c.h+(c.u?' ('+c.u+')':'')),rows:S.grExportList.map(g=>GRC.map(c=>c.x?c.x(g):c.v(g)))};
+  if (which==='bench') return {head:BC.map(c=>c.h+(c.u?' ('+c.u+')':'')),rows:S.benchExportList.map(b=>BC.map(c=>c.k==='cpk'?(b.cpk==null?'':+b.cpk.toFixed(4)):c.v(b)))};
+}
+function doExport(which,fmt){
+  const d=exportData(which), name=`Projected_Cost_${which}_${S.lt}_${monLabel(S.calc.M)}`;
+  if (fmt==='xlsx'){ const ws=XLSX.utils.aoa_to_sheet([d.head,...d.rows]); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,which); XLSX.writeFile(wb,name+'.xlsx'); return; }
+  const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:'landscape',unit:'pt',format:'a3'});
+  doc.setFontSize(12); doc.text('Project Cost Analysis — '+which+' — '+(S.lt==='ALL'?'FTL + LTL':S.lt)+' — '+monLabel(S.calc.M),30,28);
+  doc.autoTable({head:[d.head],body:d.rows,startY:40,styles:{fontSize:6.5,cellPadding:2},headStyles:{fillColor:[11,37,69]}}); doc.save(name+'.pdf');
+}
+
+/* ---------- render / events ---------- */
+function refresh(){
+  renderTop();
+  if (S.page==='src') renderSrc();
+  if (S.page==='zone') renderZone(); else if (S.page==='circle') renderCircle(); else if (S.page==='gr') renderGr(); else if (S.page==='bench') renderBench();
+  const c=S.calc, nh=c.cur.filter(g=>!g.b).length, fl=c.cur.filter(g=>g.flag).length;
+  $('dataQualityBar').innerHTML=`<span class="dq-chip">Analysis <b>${monLabel(c.M)}</b></span><span class="dq-chip">Benchmark <b>${monLabel(c.from)} → ${monLabel(c.to)}</b></span>
+   <span class="dq-chip">GRs this month <b>${fmtCount(c.cur.length)}</b></span><span class="dq-chip ${nh?'warn':''}">No cost history <b>${fmtCount(nh)}</b></span><span class="dq-chip ${fl?'warn':''}">GRs on flagged pairs <b>${fmtCount(fl)}</b></span>
+   ${c.from<S.months[0]?`<span class="dq-chip warn">History in data starts ${monLabel(S.months[0])}, not ${monLabel(c.from)} — add older files for a longer benchmark</span>`:''}
+   ${(S.notes||[]).map(n=>`<span class="dq-chip">${esc(n)}</span>`).join('')}`;
+}
+async function recalc(){ loading(VIA_LINK?'Loading '+monLabel($('fMonth').value)+' and the benchmark…':'Calculating benchmark…'); await tick();
+  try{ await compute(); }catch(e){ loaded(); alert('Could not load: '+e.message); return; }
+  S.expanded.clear(); S.grPage=0; S.benchPage=0; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); loaded(); }
+function start(){
+  if (!VIA_LINK && !S.rows.length){ $('welcome').classList.remove('hide'); return; }
+  $('welcome').classList.add('hide'); ['app','tabNav','filterBar','dataQualityBar'].forEach(i=>$(i).classList.remove('hide'));
+  let ms, minD, maxD, total;
+  if (VIA_LINK){
+    ms=S.meta.months.map(x=>x.m); total=S.meta.months.reduce((t,x)=>t+x.rows,0);
+    minD=ms[0]+'-01'; maxD=ms[ms.length-1]+'-01';
+    $('hsSrc').textContent='Engine + Drive folder';
+  } else {
+    ms=[...new Set(S.rows.map(r=>r.m))].sort(); total=S.rows.length; minD='9999'; maxD='';
+    for (const r of S.rows){ if(r.dt<minD)minD=r.dt; if(r.dt>maxD)maxD=r.dt; }
+    $('hsSrc').textContent=S.src;
+  }
+  S.months=ms;
+  $('hsRows').textContent=fmtCount(total); $('hsRange').textContent=VIA_LINK?monLabel(ms[0])+' → '+monLabel(ms[ms.length-1]):fmtDate(minD)+' → '+fmtDate(maxD);
+  /* default month: latest full month (the last month counts only if data reaches its last day; server mode = the latest month a new file covers, else the month before the last) */
+  const last=ms[ms.length-1];
+  let def;
+  if (VIA_LINK){ const nf=new Set(); (S.meta.files||[]).forEach(f=>(f.months||[]).forEach(m=>nf.add(m))); def=nf.size?[...nf].sort().pop():prevMonth(last); }
+  else { const endOfLast=new Date(+last.slice(0,4),+last.slice(5,7),0).getDate(); def=(+maxD.slice(8,10)>=endOfLast||ms.length<2)?last:prevMonth(last); }
+  if (!ms.includes(def)) def=last;
+  $('fMonth').innerHTML=ms.slice(1).reverse().map(m=>`<option value="${m}" ${m===def?'selected':''}>${monLabel(m)}</option>`).join('');
+  if (!$('fMonth').value) $('fMonth').innerHTML=ms.slice().reverse().map(m=>`<option value="${m}">${monLabel(m)}</option>`).join('');
+  const fromOpts=['2025-04',...ms].filter((v,i,a)=>a.indexOf(v)===i).sort();
+  $('fBenchFrom').innerHTML=fromOpts.map(m=>`<option value="${m}" ${m==='2025-04'?'selected':''}>${monLabel(m)}</option>`).join('');
+  renderLvlPicker(); recalc();
+}
+async function serverStart(){
+  ['btnUpload','btnLive','btnClear'].forEach(i=>$(i).classList.add('hide')); $('btnRefresh').classList.remove('hide');
+  $('welcome').classList.add('hide');
+  loading('Loading data list…');
+  try{ S.meta=await gasJson('pcMeta'); }catch(e){ loaded(); alert('Could not reach the server: '+e.message); return; }
+  loaded();
+  if (!S.meta.months.length){ $('welcome').classList.remove('hide'); $('welcome').innerHTML='<h2>No data yet</h2><div class="panel-sub">The first refresh has not finished. In the Apps Script editor run <b>pcSetup</b> once, or click ⟳ Refresh data and wait a few minutes.</div><pre style="font-size:11px;white-space:pre-wrap">'+esc((S.meta.log||[]).join('\n'))+'</pre>'; return; }
+  start();
+}
+function bind(){
+  $('btnUpload').onclick=$('btnUpload2').onclick=()=>$('fileIn').click();
+  $('fileIn').onchange=e=>{ if(e.target.files.length) readFiles([...e.target.files]); e.target.value=''; };
+  const dz=$('drop'); dz.ondragover=e=>{e.preventDefault();dz.classList.add('over');}; dz.ondragleave=()=>dz.classList.remove('over');
+  dz.ondrop=e=>{ e.preventDefault(); dz.classList.remove('over'); if(e.dataTransfer.files.length) readFiles([...e.dataTransfer.files]); };
+  $('btnLive').onclick=liveLoad;
+  $('btnClear').onclick=async()=>{ if(!confirm('Forget the GR data saved in this browser?')) return; await idbDel(SNAP_KEY); location.reload(); };
+  $('fMonth').onchange=$('fBenchFrom').onchange=$('fBenchKey').onchange=recalc;
+  $('btnRefresh').onclick=async()=>{ loading('Refreshing: reading new files and engine data (up to 5 minutes)…'); try{ S.meta=JSON.parse(await gas('pcRefreshNow')); monthCache.clear(); }catch(e){ alert('Refresh failed: '+e.message); } loaded(); start(); };
+  $('btnSources').onclick=()=>showPage('src');
+  ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).onchange=()=>{ S.grPage=0; refresh(); });
+  $('btnReset').onclick=()=>{ Object.values(S.filters).forEach(s=>s.clear()); ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).value=''); S.grScope=null; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); };
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.page));
+  $('ltSwitch').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; S.lt=b.dataset.lt; $('ltSwitch').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); S.expanded.clear(); S.grPage=0; refresh(); };
+  $('lvlPicker').onclick=e=>{ const l=e.target.closest('[data-lv]'); if(!l) return; const k=l.dataset.lv;
+    if (S.levels.includes(k)){ if(S.levels.length>1) S.levels=S.levels.filter(x=>x!==k); } else S.levels=LEVELS.map(x=>x.k).filter(x=>x===k||S.levels.includes(x));
+    S.expanded.clear(); renderLvlPicker(); renderZone(); };
+  $('zoneTable').onclick=e=>{
+    const b=e.target.closest('.hier-toggle'); if(b){ const p=b.dataset.p; S.expanded.has(p)?[...S.expanded].filter(x=>x===p||x.startsWith(p+'¦')).forEach(x=>S.expanded.delete(x)):S.expanded.add(p); renderZone(); return; }
+    const m=e.target.closest('[data-scope]'); if(m){ const parts=m.dataset.scope.split('¦').slice(1); S.grScope=parts.map((v,i)=>[S.levels[i],v]); showPage('gr'); }
+  };
+  $('btnExpand').onclick=()=>{ /* open one more level everywhere */
+    const list=filtered(), lv=S.levels; let depth=0; while(depth<lv.length){ const anyClosed=[...pathsAt(list,depth)].some(p=>!S.expanded.has(p)); if(anyClosed) break; depth++; }
+    if (depth<lv.length) pathsAt(list,depth).forEach(p=>S.expanded.add(p)); renderZone(); };
+  $('btnCollapse').onclick=()=>{ S.expanded.clear(); renderZone(); };
+  $('circleTable').onclick=e=>{ const h=e.target.closest('th'); if(h){ const k=h.dataset.k; S.circleSort={k,d:S.circleSort.k===k?-S.circleSort.d:-1}; renderCircle(); return; }
+    const r=e.target.closest('tr[data-circle]'); if(r){ S.grScope=[['circle',r.dataset.circle]]; showPage('gr'); } };
+  $('grTable').onclick=e=>{ const h=e.target.closest('th'); if(h){ const k=h.dataset.k; S.grSort={k,d:S.grSort.k===k?-S.grSort.d:-1}; renderGr(); } };
+  $('benchTable').onclick=e=>{ const h=e.target.closest('th'); if(h){ const k=h.dataset.k; S.benchSort={k,d:S.benchSort.k===k?-S.benchSort.d:-1}; renderBench(); } };
+  $('grPager').onclick=e=>{ const b=e.target.closest('[data-gp]'); if(b){ S.grPage+=+b.dataset.gp; renderGr(); } };
+  $('benchPager').onclick=e=>{ const b=e.target.closest('[data-bp]'); if(b){ S.benchPage+=+b.dataset.bp; renderBench(); } };
+  $('grScope').onclick=e=>{ if(e.target.id==='grScopeClear'){ e.preventDefault(); S.grScope=null; renderGr(); } };
+  let t1,t2; $('grSearch').oninput=()=>{ clearTimeout(t1); t1=setTimeout(()=>{S.grPage=0;renderGr();},250); };
+  $('benchSearch').oninput=()=>{ clearTimeout(t2); t2=setTimeout(()=>{S.benchPage=0;renderBench();},250); };
+  document.querySelectorAll('[data-export]').forEach(b=>b.onclick=()=>doExport(b.dataset.export,b.dataset.fmt));
+}
+function pathsAt(list,depth){ const out=new Set(); for(const g of list){ let p=''; for(let i=0;i<=depth;i++) p+='¦'+g.r[S.levels[i]]; out.add(p); } return out; }
+function showPage(p){ S.page=p; document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.page===p)); document.querySelectorAll('.page').forEach(s=>s.classList.toggle('active',s.id==='page-'+p)); refresh(); }
+
+bind(); buildMs();
+if (VIA_LINK){ $('btnSources').classList.remove('hide'); serverStart(); }
+else (async()=>{ try{ const s=await idbGet(SNAP_KEY); if(s&&s.rows&&s.rows.length){ S.rows=s.rows; S.src=s.src; S.notes=s.notes; } }catch(e){} start(); })();
+</script>
+</body>
+</html>

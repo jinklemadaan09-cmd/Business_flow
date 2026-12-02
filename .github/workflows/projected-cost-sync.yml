@@ -1,0 +1,90 @@
+# Sends projected-cost-apps-script/ (copy of the Projected-Cost repo apps-script/) to the Projected Cost Apps Script,
+# using this repo's CLASPRC_JSON (same Google login). Separate from the GR PNL Engine sync.
+# Projected Cost Apps Script <- GitHub (same pattern as the GR PNL Engine sync).
+#   Every push to main that changes apps-script/ sends the code to the live Apps Script project
+#   and points its web app deployment(s) at a new version (no manual "New version" needed).
+# Needs:
+#   projected-cost-apps-script/SCRIPT_ID.txt  the project's Script ID (Apps Script > Project Settings > IDs > Script ID)
+#   secret CLASPRC_JSON        the same Google login as the business_flow repo's CLASPRC_JSON (contents of ~/.clasprc.json)
+# Script properties (engine token, R2 keys, access key) stay in Apps Script only, never here.
+
+name: "Projected Cost: Apps Script sync"
+
+on:
+  push:
+    branches: [claude/project-thread-dw5wlp]
+    paths:
+      - "projected-cost-apps-script/**"
+      - ".github/workflows/projected-cost-sync.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: projected-cost-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read the Script ID
+        run: |
+          ID=$(tr -d ' \r\n' < projected-cost-apps-script/SCRIPT_ID.txt 2>/dev/null || true)
+          if [ -z "$ID" ]; then echo "::warning::No projected-cost-apps-script/SCRIPT_ID.txt yet: nothing sent to Apps Script"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
+          echo "SCRIPT_ID=$ID" >> "$GITHUB_ENV"
+
+      - name: Install clasp
+        if: env.SKIP != '1'
+        run: npm install -g @google/clasp@3
+
+      - name: Load Google login (secret)
+        if: env.SKIP != '1'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ]; then echo "::error::Secret CLASPRC_JSON is missing (Settings > Secrets and variables > Actions)"; exit 1; fi
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+
+      - name: Copy the live project
+        if: env.SKIP != '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/live" && cd "$RUNNER_TEMP/live"
+          clasp clone "$SCRIPT_ID" \
+            || { echo "::error::Could not open the Projected Cost Apps Script. The Google account in CLASPRC_JSON needs Editor access."; exit 1; }
+          ls -1
+
+      - name: Put the repo code into the live files
+        if: env.SKIP != '1'
+        run: |
+          cd "$RUNNER_TEMP/live"
+          rm -f ./*.js ./*.gs ./*.html
+          cp "$GITHUB_WORKSPACE/projected-cost-apps-script/Code.gs" Code.js
+          cp "$GITHUB_WORKSPACE/projected-cost-apps-script/Index.html" Index.html
+          cp "$GITHUB_WORKSPACE/projected-cost-apps-script/appsscript.json" appsscript.json
+          ls -1
+
+      - name: Send the code to Apps Script
+        if: env.SKIP != '1'
+        working-directory: ${{ runner.temp }}/live
+        run: clasp push --force
+
+      - name: Publish a new version of the web app
+        if: env.SKIP != '1'
+        working-directory: ${{ runner.temp }}/live
+        run: |
+          NOTE="GitHub $(echo $GITHUB_SHA | cut -c1-7)"
+          VER=$(clasp create-version "$NOTE" 2>&1 | grep -o '[0-9]\+' | tail -1)
+          if [ -z "$VER" ]; then echo "::error::Could not create a new Apps Script version"; exit 1; fi
+          LIST=$(clasp list-deployments 2>&1); echo "$LIST"
+          IDS=$(echo "$LIST" | grep -v '@HEAD' | grep -o 'AKfy[A-Za-z0-9_-]*' | sort -u)
+          if [ -z "$IDS" ]; then echo "::warning::No published deployment found; version $VER created only."; exit 0; fi
+          for ID in $IDS; do
+            clasp update-deployment "$ID" --versionNumber "$VER" --description "$NOTE" \
+              || clasp deploy --deploymentId "$ID" --versionNumber "$VER" --description "$NOTE"
+            echo "::notice::Deployment $ID now on version $VER ($NOTE)"
+          done
