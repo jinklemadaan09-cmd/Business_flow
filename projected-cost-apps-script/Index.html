@@ -306,8 +306,8 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
         <h2>How it is calculated</h2>
         <div class="panel-sub">Same data as the GR P&amp;L dashboard. Ratios are always Σ ÷ Σ (weighted), never an average of GR ratios.</div>
         <div class="logic">
-          <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month. Per <b>Load Type + Origin Branch + Delivery Point</b>:<br>Σ Total Expense ÷ Σ Actual Weight. FTL and LTL never mix.</div>
-          <div class="lg"><span class="n">2</span><b>Projected Cost</b> (each GR of the month)<br>Benchmark CPK × Actual Weight<br>+ ₹1 × Actual Weight if Delivery Type = DOOR<br>+ ₹1 × Actual Weight if Pickup Expense ≠ 0</div>
+          <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month. Per <b>Load Type + Origin Branch + Delivery Point</b>, only <b>plain GRs</b> (not DOOR delivery, Pickup Charge = 0):<br>Σ Total Expense ÷ Σ Actual Weight. FTL and LTL never mix.<br><span style="color:var(--muted)">A pair with no plain GR uses all its GRs less ₹1/kg per DOOR / pickup GR (flag "No plain GRs").</span></div>
+          <div class="lg"><span class="n">2</span><b>Projected Cost</b> (each GR of the month)<br>Benchmark CPK × Actual Weight<br>+ ₹1 × Actual Weight if Delivery Type = DOOR<br>+ ₹1 × Actual Weight if Pickup Charge ≠ 0</div>
           <div class="lg"><span class="n">3</span><b>No history</b><br>The pair has no GR (or zero weight) in the benchmark period → no fallback. The GR shows <span class="pill nh">No Cost History Available</span> and is kept out of cost, revenue and GP totals (counted in "No History").</div>
           <div class="lg"><span class="n">4</span><b>Compare</b><br>Actual Cost = ERP Total Expense.<br>Variance = Actual − Projected. <span class="num-fav">Green</span> = actual below projection, <span class="num-adv">red</span> = above.</div>
           <div class="lg"><span class="n">5</span><b>GP</b><br>Projected GP = Total Revenue (Total Freight) − Projected Cost.<br>Actual GP = Total Revenue − Actual Cost.<br>GP% = GP ÷ Revenue.</div>
@@ -359,7 +359,7 @@ const SYN={
   branch:['bookingbranch','origin','branch'], dzone:['destinationzone','destzone'], dcircle:['destinationcircle','destcircle'],
   dest:['destination','destname'], dp:['deliverypoint'], cngr:['consignor','cngr'], cust:['customername','customer'],
   dtype:['deliverytype'], aw:['aweight','actualweight'], cw:['cweight','chargedweight'], rev:['totalfreight','totalrevenue','tamount'],
-  exp:['totalexpense','totalexpenses'], pick:['pickupexpense'], company:['company']
+  exp:['totalexpense','totalexpenses'], pick:['pickupexpense'], pchg:['pickupcharge','pickupcharges'], company:['company']
 };
 function mapHeaders(headers){
   const h=headers.map(norm), idx={};
@@ -397,9 +397,9 @@ function convert(headers, arr, scale){
     out.push({ gr, dt, m:dt.slice(0,7), lt, zone:txt(g(r,'zone')).replace(/\s+RO$/,''), circle:txt(g(r,'circle')), branch:txt(g(r,'branch')),
       dzone:txt(g(r,'dzone')), dcircle:txt(g(r,'dcircle')), dest:txt(g(r,'dest')), dp:txt(g(r,'dp')), cngr:txt(g(r,'cngr')),
       company:coOf(g(r,'company')), dtype:String(g(r,'dtype')||'').trim().toUpperCase(), aw:num(g(r,'aw'))*scale.w, cw:num(g(r,'cw'))*scale.w,
-      rev:num(g(r,'rev'))*scale.m, exp:num(g(r,'exp'))*scale.m, pick:num(g(r,'pick'))*scale.m });
+      rev:num(g(r,'rev'))*scale.m, exp:num(g(r,'exp'))*scale.m, pick:num(g(r,'pick'))*scale.m, pchg:ix.pchg!==undefined?num(g(r,'pchg'))*scale.m:undefined });
   }
-  return { rows:out, bad, units:scale.label, hasPick: ix.pick!==undefined, hasDtype: ix.dtype!==undefined };
+  return { rows:out, bad, units:scale.label, hasPick: ix.pchg!==undefined, hasDtype: ix.dtype!==undefined };
 }
 
 /* ---------- IndexedDB ---------- */
@@ -425,7 +425,7 @@ async function readFiles(files){
       let hi=arr.findIndex(r=>r.some(c=>norm(c)==='grno')); if (hi<0) throw new Error(f.name+': no "GR NO" header found');
       const c=convert(arr[hi].map(String), arr.slice(hi+1));
       c.rows.forEach(r=>merged.set(r.gr,r));
-      notes.push(f.name+': '+fmtCount(c.rows.length)+' GRs ('+c.units+')'+(c.hasPick?'':' ⚠ no PICKUP EXPENSE column')+(c.hasDtype?'':' ⚠ no DELIVERY TYPE column'));
+      notes.push(f.name+': '+fmtCount(c.rows.length)+' GRs ('+c.units+')'+(c.hasPick?'':' ⚠ no PICKUP CHARGE column')+(c.hasDtype?'':' ⚠ no DELIVERY TYPE column'));
     }
     S.rows=[...merged.values()]; S.src='Upload'; S.notes=notes;
     loading('Saving in this browser…'); await tick();
@@ -469,18 +469,22 @@ async function liveLoad(){
 const VIA_LINK = typeof google!=='undefined' && google.script && google.script.run ? true : false;
 function gas(fn,...args){ return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(e=>rej(new Error(e&&e.message||e)))[fn](...args)); }
 async function gasJson(fn,...args){ let j=JSON.parse(await gas(fn,...args)); if(j&&j.enc==='gzip-b64') j=await gunzipJson(j.data); if(j&&j.ok===false) throw new Error(j.error||'Server error'); return j; }
-const fromCompact=a=>({gr:a[0],dt:a[1],m:a[1].slice(0,7),lt:a[2],company:a[3],zone:a[4],circle:a[5],branch:a[6],dest:a[7],dp:a[8],cngr:a[9],dtype:a[10],aw:a[11],rev:a[12],exp:a[13],pick:a[14]});
+const fromCompact=a=>({gr:a[0],dt:a[1],m:a[1].slice(0,7),lt:a[2],company:a[3],zone:a[4],circle:a[5],branch:a[6],dest:a[7],dp:a[8],cngr:a[9],dtype:a[10],aw:a[11],rev:a[12],exp:a[13],pick:a[14],pchg:a[15]});
 const monthCache=new Map();
 async function monthRows(m){
   if (!VIA_LINK) return S.rows.filter(r=>r.m===m);
   if (!monthCache.has(m)){ const j=await gasJson('pcMonth',m); monthCache.set(m,(Array.isArray(j)?j:(j.rows||[])).map(fromCompact)); }
   return monthCache.get(m);
 }
+/* Pickup = PICKUP CHARGE ≠ 0 (older data without that column: PICKUP EXPENSE ≠ 0) */
+const hasPickup=r=>Math.abs(r.pchg!==undefined&&r.pchg!==null?r.pchg:(r.pick||0))>1e-9;
 async function benchRows(from,to){
   if (VIA_LINK) return (await gasJson('pcBench',from,to)).rows;
   const agg=new Map();
   for (const r of S.rows){ if(r.m<from||r.m>to) continue; const k=r.lt+'|'+r.company+'|'+r.branch+'|'+r.dp; let a=agg.get(k);
-    if(!a){ a=[r.lt,r.company,r.branch,r.dp,r.zone,r.circle,0,0,0]; agg.set(k,a); } a[6]+=r.exp; a[7]+=r.aw; a[8]++; }
+    if(!a){ a=[r.lt,r.company,r.branch,r.dp,r.zone,r.circle,0,0,0,0,0,0,0,0]; agg.set(k,a); }
+    const door=r.dtype==='DOOR', pick=hasPickup(r);
+    a[6]+=r.exp; a[7]+=r.aw; a[8]++; if(!door&&!pick){ a[9]+=r.exp; a[10]+=r.aw; a[11]++; } if(door)a[12]+=r.aw; if(pick)a[13]+=r.aw; }
   return [...agg.values()];
 }
 async function compute(){
@@ -491,19 +495,27 @@ async function compute(){
   const bench=new Map(), ltTot={FTL:{e:0,w:0},LTL:{e:0,w:0}};
   for (const a of agg){
     const k=bkey(a[0],a[1],a[2],a[3]); let b=bench.get(k);
-    if(!b){ b={lt:a[0],company:byCo?a[1]:'',companies:new Set(),branch:a[2],dp:a[3],zone:a[4],circle:a[5],e:0,w:0,n:0,cur:0}; bench.set(k,b); }
-    b.companies.add(a[1]); b.e+=a[6]; b.w+=a[7]; b.n+=a[8]; ltTot[a[0]].e+=a[6]; ltTot[a[0]].w+=a[7];
+    if(!b){ b={lt:a[0],company:byCo?a[1]:'',companies:new Set(),branch:a[2],dp:a[3],zone:a[4],circle:a[5],ae:0,aw:0,an:0,e:0,w:0,n:0,dw:0,pw:0,cur:0}; bench.set(k,b); }
+    const plain=a.length>9;   // old cache rows: no plain-GR sums
+    b.companies.add(a[1]); b.ae+=a[6]; b.aw+=a[7]; b.an+=a[8];
+    b.e+=plain?a[9]:a[6]; b.w+=plain?a[10]:a[7]; b.n+=plain?a[11]:a[8]; b.dw+=plain?a[12]:0; b.pw+=plain?a[13]:0;
+    ltTot[a[0]].e+=plain?a[9]:a[6]; ltTot[a[0]].w+=plain?a[10]:a[7];
   }
   const ltCpk={FTL:safeDiv(ltTot.FTL.e,ltTot.FTL.w),LTL:safeDiv(ltTot.LTL.e,ltTot.LTL.w)};
   for (const b of bench.values()){
-    b.cpk=b.w>0?b.e/b.w:null; b.flags=[]; b.co=[...b.companies].join(', ');
+    /* Benchmark CPK = Σ Total Expense ÷ Σ AWeight of PLAIN history GRs (not DOOR, Pickup Charge 0).
+       A pair with no plain GR: all its GRs, less ₹1/kg for each DOOR and pickup GR (so the add-ons are not counted twice). */
+    b.flags=[]; b.co=[...b.companies].join(', '); b.basis='plain';
+    if (b.w>0) b.cpk=b.e/b.w;
+    else if (b.aw>0){ b.cpk=Math.max(0,(b.ae-b.dw-b.pw)/b.aw); b.basis='adjusted'; b.flags.push('No plain GRs (adjusted)'); b.e=b.ae; b.w=b.aw; b.n=b.an; }
+    else b.cpk=null;
     if (b.cpk!=null && ltCpk[b.lt] && b.cpk>3*ltCpk[b.lt]) b.flags.push('High CPK');
     if (b.n<3) b.flags.push('Thin history');
   }
   const cur=[];
   for (const r of rowsM){
     const b=bench.get(bkey(r.lt,r.company,r.branch,r.dp));
-    const door=r.dtype==='DOOR', pick=Math.abs(r.pick)>1e-9;
+    const door=r.dtype==='DOOR', pick=hasPickup(r);
     const g={r, door, pick, b:b&&b.cpk!=null?b:null};
     if (g.b){ b.cur++; g.cpk=b.cpk; g.base=b.cpk*r.aw; g.dd=door?r.aw:0; g.pk=pick?r.aw:0; g.proj=g.base+g.dd+g.pk; g.flag=b.flags.join(' · '); }
     cur.push(g);
@@ -565,6 +577,7 @@ function renderTop(){
   const all=filtered(true), M=S.calc.M;
   const ltName=S.lt==='ALL'?'FTL + LTL':S.lt;
   $('cmpTitle').textContent='FTL vs LTL — '+monLabel(M);
+  $('cmpPanel').classList.toggle('hide',S.lt!=='ALL');   // FTL page = only FTL, LTL page = only LTL
   const rowsC=['FTL','LTL'].map(lt=>{ const a=agg(all.filter(g=>g.r.lt===lt)); const pairs=[...S.calc.bench.values()].filter(b=>b.lt===lt).length;
     return `<tr class="${S.lt===lt?'lvl0':''}" style="${S.lt===lt?'background:var(--blue-light)':''}"><td class="l"><span class="pill ${lt.toLowerCase()}">${lt}</span></td><td>${fmtCount(pairs)}</td>${tds(a)}</tr>`; }).join('');
   const t=agg(all);

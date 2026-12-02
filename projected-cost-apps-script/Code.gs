@@ -16,11 +16,12 @@
  *   ENG_<yyyy-mm>.json.gz   engine/archive rows of one month (compact)
  *   NEW_<fileId>.json.gz    rows of one new-folder file (compact)
  *   MONTH_<yyyy-mm>.json.gz merged rows of one month (what the page shows)
- *   AGG_<yyyy-mm>.json.gz   Σ Total Expense, Σ Actual Weight, GR count per Load Type + Company + Branch + Delivery Point
+ *   AGG_<yyyy-mm>.json.gz   per Load Type + Company + Branch + Delivery Point: [lt, co, branch, dp, zone, circle, Σexp, Σaw, n,
+ *                           plain GRs (not DOOR, Pickup Charge 0): Σexp, Σaw, n,  Σaw of DOOR GRs, Σaw of pickup GRs]
  *   INDEX.json              what is cached, file signatures, log
  *
  * Compact row: [GR NO, GR DT (yyyy-MM-dd), LOAD TYPE, COMPANY, ZONE, CIRCLE, BRANCH, DESTINATION, DELIVERY POINT,
- *               CONSIGNOR, DELIVERY TYPE, AWEIGHT kg, TOTAL FREIGHT ₹, TOTAL EXPENSE ₹, PICKUP EXPENSE ₹]
+ *               CONSIGNOR, DELIVERY TYPE, AWEIGHT kg, TOTAL FREIGHT ₹, TOTAL EXPENSE ₹, PICKUP EXPENSE ₹, PICKUP CHARGE ₹]
  *
  * Run once from the editor: pcSetup()   (asks for Drive permission, installs the hourly refresh)
  * Script properties (Project Settings → Script properties):
@@ -38,9 +39,10 @@ var PC = {
   CACHE_FOLDER_NAME: 'PROJECTED_COST_CACHE',
   ARCHIVE_FOLDER_NAME: 'GR_ARCHIVE',
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
-  COMPANIES: ['PARIVAHAN', 'EXPRESS']
+  COMPANIES: ['PARIVAHAN', 'EXPRESS'],
+  SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
-var C = { GR: 0, DT: 1, LT: 2, CO: 3, ZONE: 4, CIRCLE: 5, BRANCH: 6, DEST: 7, DP: 8, CNGR: 9, DTYPE: 10, AW: 11, REV: 12, EXP: 13, PICK: 14 };
+var C = { GR: 0, DT: 1, LT: 2, CO: 3, ZONE: 4, CIRCLE: 5, BRANCH: 6, DEST: 7, DP: 8, CNGR: 9, DTYPE: 10, AW: 11, REV: 12, EXP: 13, PICK: 14, PCHG: 15 };
 
 /* ======================= web app ======================= */
 function doGet(e) {
@@ -101,7 +103,7 @@ function pcBench(from, to) {
     var f = pcCacheFile_('AGG_' + m + '.json.gz'); if (!f) return;
     pcReadGz_(f).forEach(function (a) {
       var k = a[0] + '|' + a[1] + '|' + a[2] + '|' + a[3], s = sum[k];
-      if (!s) sum[k] = a.slice(); else { s[6] += a[6]; s[7] += a[7]; s[8] += a[8]; }
+      if (!s) sum[k] = a.slice(); else for (var i = 6; i < a.length; i++) s[i] = (s[i] || 0) + a[i];
     });
   });
   var rows = Object.keys(sum).map(function (k) { return sum[k]; });
@@ -136,6 +138,11 @@ function pcRefresh() {
   var t0 = Date.now(), props = PropertiesService.getScriptProperties();
   try {
     var idx = pcIndex_();
+    if (idx.schema !== PC.SCHEMA) {   // new cache layout: start from scratch once
+      var cf = pcCacheFolder_().getFiles(); while (cf.hasNext()) cf.next().setTrashed(true);
+      props.deleteProperty('PC_QUEUE');
+      idx = pcIndex_(); idx.schema = PC.SCHEMA; pcLog_(idx, 'Cache layout v' + PC.SCHEMA + ': reading everything again');
+    }
     var queue = JSON.parse(props.getProperty('PC_QUEUE') || 'null');
     if (!queue) queue = pcPlan_(idx);
     while (queue.length) {
@@ -388,7 +395,7 @@ function pcReadTable_(job) {
   var ix = pcMap_(headers), miss = pcRequired_(ix);
   if (miss.length) throw new Error('missing columns: ' + miss.join(', '));
   var note = [];
-  if (ix.pick === undefined) note.push('no PICKUP EXPENSE column (pickup ₹1/kg not applied)');
+  if (ix.pchg === undefined) note.push('no PICKUP CHARGE column (pickup ₹1/kg not applied)');
   if (ix.dtype === undefined) note.push('no DELIVERY TYPE column (door ₹1/kg not applied)');
   return { headers: headers, rows: rows, scale: pcDetectScale_(ix, rows), note: note.join('; ') };
 }
@@ -421,8 +428,12 @@ function pcRebuildMonth_(m, idx) {
   var agg = {};
   rows.forEach(function (r) {
     var k = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DP], a = agg[k];
-    if (!a) a = agg[k] = [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DP], r[C.ZONE], r[C.CIRCLE], 0, 0, 0];
+    if (!a) a = agg[k] = [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DP], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0];
+    var door = r[C.DTYPE] === 'DOOR', pick = Math.abs(r[C.PCHG] || 0) > 1e-9;
     a[6] += r[C.EXP]; a[7] += r[C.AW]; a[8]++;
+    if (!door && !pick) { a[9] += r[C.EXP]; a[10] += r[C.AW]; a[11]++; }   // plain GRs: the benchmark base
+    if (door) a[12] += r[C.AW];
+    if (pick) a[13] += r[C.AW];
   });
   pcWriteGz_('MONTH_' + m + '.json.gz', rows);
   pcWriteGz_('AGG_' + m + '.json.gz', Object.keys(agg).map(function (k) { return agg[k]; }));
@@ -435,7 +446,7 @@ var PC_SYN = {
   zone: ['bookingzone', 'originzone'], circle: ['bookingcircle', 'origincircle'], branch: ['bookingbranch', 'originbranch', 'origin', 'branch'],
   dest: ['destination', 'destname'], dp: ['deliverypoint'], cngr: ['consignor', 'cngr'], dtype: ['deliverytype'],
   aw: ['aweight', 'actualweight'], cw: ['cweight', 'chargedweight'], rev: ['totalfreight', 'totalrevenue', 'tamount'],
-  exp: ['totalexpense', 'totalexpenses'], pick: ['pickupexpense']
+  exp: ['totalexpense', 'totalexpenses'], pick: ['pickupexpense'], pchg: ['pickupcharge', 'pickupcharges']
 };
 function pcNorm_(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9%]/g, ''); }
 function pcMap_(headers) {
@@ -476,7 +487,7 @@ function pcCompactByMonth_(headers, rows, scale, company) {
     var co = company || pcCompanyOf_(g(r, 'co')) || pcTxt_(g(r, 'co')).toUpperCase();
     (out[m] = out[m] || []).push([gr, dt, lt, co, pcTxt_(g(r, 'zone')).replace(/\s+RO$/i, ''), pcTxt_(g(r, 'circle')), pcTxt_(g(r, 'branch')),
       pcTxt_(g(r, 'dest')), pcTxt_(g(r, 'dp')), pcTxt_(g(r, 'cngr')), String(g(r, 'dtype') || '').trim().toUpperCase(),
-      pcNum_(g(r, 'aw')) * scale.w, pcNum_(g(r, 'rev')) * scale.m, pcNum_(g(r, 'exp')) * scale.m, pcNum_(g(r, 'pick')) * scale.m]);
+      pcNum_(g(r, 'aw')) * scale.w, pcNum_(g(r, 'rev')) * scale.m, pcNum_(g(r, 'exp')) * scale.m, pcNum_(g(r, 'pick')) * scale.m, pcNum_(g(r, 'pchg')) * scale.m]);
   }
   return out;
 }
