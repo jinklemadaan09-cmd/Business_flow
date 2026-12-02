@@ -87,8 +87,32 @@ function pcMeta() {
     log: (idx.log || []).slice(-15), running: !!PropertiesService.getScriptProperties().getProperty('PC_QUEUE') });
 }
 
+/* ---------- fast answers for the page: results kept in the script cache until the data changes ----------
+   (CacheService holds 100 KB per key, so a long answer is split in parts.) */
+function pcDataVer_() { return String(pcIndex_().dataVer || ''); }
+function pcCacheGet_(key) {
+  var c = CacheService.getScriptCache(), head = c.get(key + ':n'); if (!head) return null;
+  var n = +head, keys = []; for (var i = 0; i < n; i++) keys.push(key + ':' + i);
+  var got = c.getAll(keys), out = '';
+  for (var j = 0; j < n; j++) { if (got[keys[j]] == null) return null; out += got[keys[j]]; }
+  return out;
+}
+function pcCachePut_(key, text) {
+  try {
+    var size = 95000, n = Math.ceil(text.length / size), obj = {};
+    if (n > 90) return;   // too large for the cache: just not cached
+    for (var i = 0; i < n; i++) obj[key + ':' + i] = text.substr(i * size, size);
+    obj[key + ':n'] = String(n);
+    CacheService.getScriptCache().putAll(obj, 21600);
+  } catch (e) { /* not cached */ }
+}
+function pcCached_(key, make) {
+  var k = key + '|' + pcDataVer_(), hit = pcCacheGet_(k); if (hit) return hit;
+  var v = make(); pcCachePut_(k, v); return v;
+}
 /** Page: every GR of one month (gzip, base64). */
-function pcMonth(m) {
+function pcMonth(m) { return pcCached_('M|' + m, function () { return pcMonthMake_(m); }); }
+function pcMonthMake_(m) {
   var f = pcCacheFile_('MONTH_' + m + '.json.gz');
   if (!f) return JSON.stringify({ ok: true, rows: [] });
   return JSON.stringify({ ok: true, enc: 'gzip-b64', data: Utilities.base64Encode(f.getBlob().getBytes()) });
@@ -97,6 +121,9 @@ function pcMonth(m) {
 /** Page: benchmark sums for months from..to (inclusive). Rows: [lt, company, branch, dp, zone, circle, Σexp, Σaw, n]. */
 function pcBench(from, to) {
   if (from < PC.HISTORY_FROM) from = PC.HISTORY_FROM;
+  return pcCached_('B|' + from + '|' + to, function () { return pcBenchMake_(from, to); });
+}
+function pcBenchMake_(from, to) {
   var idx = pcIndex_(), sum = {};
   Object.keys(idx.months).sort().forEach(function (m) {
     if (m < from || m > to) return;
@@ -167,10 +194,21 @@ function pcRefresh() {
       props.deleteProperty('PC_QUEUE');
       idx.refreshedAt = new Date().toISOString();
       pcSaveIndex_(idx);
+      pcWarm_(idx);
     }
   } finally { lock.releaseLock(); }
 }
 
+/** After a refresh: prepare what the page asks first (latest month + its default benchmark). */
+function pcWarm_(idx) {
+  try {
+    var ms = Object.keys(idx.months || {}).sort(); if (!ms.length) return;
+    var last = ms[ms.length - 1], y = +last.slice(0, 4), mm = +last.slice(5, 7) - 1; if (!mm) { mm = 12; y--; }
+    var prev = y + '-' + ('0' + mm).slice(-2);
+    pcMonth(last); pcBench(PC.HISTORY_FROM, prev);
+    if (ms.length > 1) { pcMonth(ms[ms.length - 2]); }
+  } catch (e) { /* warm-up only */ }
+}
 function pcContinueLater_() {
   var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'pcContinue'; });
   if (!has) ScriptApp.newTrigger('pcContinue').timeBased().after(60 * 1000).create();
@@ -443,6 +481,7 @@ function pcRebuildMonth_(m, idx) {
     if (pick) a[13] += r[C.AW];
   });
   pcWriteGz_('MONTH_' + m + '.json.gz', rows);
+  idx.dataVer = Date.now();   // page answers in the script cache are renewed
   pcWriteGz_('AGG_' + m + '.json.gz', Object.keys(agg).map(function (k) { return agg[k]; }));
   idx.months[m] = { rows: rows.length, src: src };
 }
