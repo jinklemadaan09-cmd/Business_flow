@@ -41,9 +41,10 @@ var PC = {
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
   COMPANIES: ['PARIVAHAN', 'EXPRESS'],
   AGG_VER: 3,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out)
+  MS_VER: 1,     // Merge Station column; a change re-reads the sources in place (the cache stays in use meanwhile)
   SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
-var C = { GR: 0, DT: 1, LT: 2, CO: 3, ZONE: 4, CIRCLE: 5, BRANCH: 6, DEST: 7, DP: 8, CNGR: 9, DTYPE: 10, AW: 11, REV: 12, EXP: 13, PICK: 14, PCHG: 15 };
+var C = { GR: 0, DT: 1, LT: 2, CO: 3, ZONE: 4, CIRCLE: 5, BRANCH: 6, DEST: 7, DP: 8, CNGR: 9, DTYPE: 10, AW: 11, REV: 12, EXP: 13, PICK: 14, PCHG: 15, MS: 16 };
 
 /* ======================= web app ======================= */
 function doGet(e) {
@@ -176,9 +177,15 @@ function pcRefresh() {
     if (idx.schema !== PC.SCHEMA) {   // new cache layout: start from scratch once
       var cf = pcCacheFolder_().getFiles(); while (cf.hasNext()) cf.next().setTrashed(true);
       props.deleteProperty('PC_QUEUE');
-      idx = pcIndex_(); idx.schema = PC.SCHEMA; idx.aggVer = PC.AGG_VER; pcLog_(idx, 'Cache layout v' + PC.SCHEMA + ': reading everything again');
+      idx = pcIndex_(); idx.schema = PC.SCHEMA; idx.aggVer = PC.AGG_VER; idx.msVer = PC.MS_VER; pcLog_(idx, 'Cache layout v' + PC.SCHEMA + ': reading everything again');
     }
     var queue = JSON.parse(props.getProperty('PC_QUEUE') || 'null');
+    if (!queue && idx.msVer !== PC.MS_VER) {   // Merge Station column added: read every source again, in place
+      if (idx.engine) { idx.engine.buildId = ''; idx.engine.version = ''; }
+      Object.keys(idx.archive || {}).forEach(function (k) { idx.archive[k].sig = ''; });
+      Object.keys(idx.newFiles || {}).forEach(function (k) { idx.newFiles[k].sig = ''; });
+      idx.msVer = PC.MS_VER; pcLog_(idx, 'Merge Station column: reading the sources again');
+    }
     if (!queue && idx.aggVer !== PC.AGG_VER) {   // new benchmark rule: rebuild only the month sums (no new reading)
       queue = Object.keys(idx.months || {}).sort().map(function (m) { return { type: 'month', m: m }; });
       if (!queue.length) queue = null;
@@ -354,6 +361,7 @@ function pcEngineDriveJob_(idx, dirty) {
   if (!st.masterParts || !st.masterParts.length) { pcLog_(idx, 'GR PNL Engine has no data yet (run its Refresh once)'); return; }
   idx.engine = idx.engine || {};
   if (idx.engine.buildId === st.buildId && idx.engine.version === st.version) return;   // nothing new
+  pcLog_(idx, 'Engine Merge Station column: ' + (pcMap_(st.headers || []).ms === undefined ? 'NOT FOUND' : 'found'));
   var byM = {};
   st.masterParts.forEach(function (fid) {
     var part = JSON.parse(pcGunzipText_(DriveApp.getFileById(fid).getBlob().getBytes()));
@@ -509,7 +517,8 @@ var PC_SYN = {
   zone: ['bookingzone', 'originzone'], circle: ['bookingcircle', 'origincircle'], branch: ['bookingbranch', 'originbranch', 'origin', 'branch'],
   dest: ['destination', 'destname'], dp: ['deliverypoint'], cngr: ['consignor', 'cngr'], dtype: ['deliverytype'],
   aw: ['aweight', 'actualweight'], cw: ['cweight', 'chargedweight'], rev: ['totalfreight', 'totalrevenue', 'tamount'],
-  exp: ['totalexpense', 'totalexpenses'], pick: ['pickupexpense'], pchg: ['pickupcharge', 'pickupcharges']
+  exp: ['totalexpense', 'totalexpenses'], pick: ['pickupexpense'], pchg: ['pickupcharge', 'pickupcharges'],
+  ms: ['mergestation', 'mergestn', 'mergingstation', 'mergestationname']
 };
 function pcNorm_(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9%]/g, ''); }
 function pcMap_(headers) {
@@ -550,7 +559,7 @@ function pcCompactByMonth_(headers, rows, scale, company) {
     var co = company || pcCompanyOf_(g(r, 'co')) || pcTxt_(g(r, 'co')).toUpperCase();
     (out[m] = out[m] || []).push([gr, dt, lt, co, pcTxt_(g(r, 'zone')).replace(/\s+RO$/i, ''), pcTxt_(g(r, 'circle')), pcTxt_(g(r, 'branch')),
       pcTxt_(g(r, 'dest')), pcTxt_(g(r, 'dp')), pcTxt_(g(r, 'cngr')), String(g(r, 'dtype') || '').trim().toUpperCase(),
-      pcNum_(g(r, 'aw')) * scale.w, pcNum_(g(r, 'rev')) * scale.m, pcNum_(g(r, 'exp')) * scale.m, pcNum_(g(r, 'pick')) * scale.m, pcNum_(g(r, 'pchg')) * scale.m]);
+      pcNum_(g(r, 'aw')) * scale.w, pcNum_(g(r, 'rev')) * scale.m, pcNum_(g(r, 'exp')) * scale.m, pcNum_(g(r, 'pick')) * scale.m, pcNum_(g(r, 'pchg')) * scale.m, ix.ms === undefined ? '' : pcTxt_(g(r, 'ms'))]);
   }
   return out;
 }
