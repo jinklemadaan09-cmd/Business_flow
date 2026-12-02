@@ -40,6 +40,7 @@ var PC = {
   ARCHIVE_FOLDER_NAME: 'GR_ARCHIVE',
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
   COMPANIES: ['PARIVAHAN', 'EXPRESS'],
+  AGG_VER: 3,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out)
   SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
 var C = { GR: 0, DT: 1, LT: 2, CO: 3, ZONE: 4, CIRCLE: 5, BRANCH: 6, DEST: 7, DP: 8, CNGR: 9, DTYPE: 10, AW: 11, REV: 12, EXP: 13, PICK: 14, PCHG: 15 };
@@ -175,9 +176,14 @@ function pcRefresh() {
     if (idx.schema !== PC.SCHEMA) {   // new cache layout: start from scratch once
       var cf = pcCacheFolder_().getFiles(); while (cf.hasNext()) cf.next().setTrashed(true);
       props.deleteProperty('PC_QUEUE');
-      idx = pcIndex_(); idx.schema = PC.SCHEMA; pcLog_(idx, 'Cache layout v' + PC.SCHEMA + ': reading everything again');
+      idx = pcIndex_(); idx.schema = PC.SCHEMA; idx.aggVer = PC.AGG_VER; pcLog_(idx, 'Cache layout v' + PC.SCHEMA + ': reading everything again');
     }
     var queue = JSON.parse(props.getProperty('PC_QUEUE') || 'null');
+    if (!queue && idx.aggVer !== PC.AGG_VER) {   // new benchmark rule: rebuild only the month sums (no new reading)
+      queue = Object.keys(idx.months || {}).sort().map(function (m) { return { type: 'month', m: m }; });
+      if (!queue.length) queue = null;
+      idx.aggVer = PC.AGG_VER; pcLog_(idx, 'Benchmark rule v' + PC.AGG_VER + ' (outliers left out): month sums rebuilt');
+    }
     if (!queue) queue = pcPlan_(idx);
     while (queue.length) {
       if (Date.now() - t0 > PC.TIME_LIMIT_MS) break;
@@ -470,9 +476,20 @@ function pcRebuildMonth_(m, idx) {
     ['MONTH_', 'AGG_'].forEach(function (p) { var f = pcCacheFile_(p + m + '.json.gz'); if (f) f.setTrashed(true); });
     return;
   }
-  var agg = {};
+  /* Outliers are left out of the benchmark sums (the GRs stay in the month view):
+     Total Expense <= 0, AWeight < 10 kg, or cost per kg outside 1/3 – 3× the route median of the month (route with 4+ GRs). */
+  var med = {}, lists = {};
+  rows.forEach(function (r) {
+    if (!(r[C.EXP] > 0) || !(r[C.AW] >= 10)) return;
+    var k = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DP]; (lists[k] = lists[k] || []).push(r[C.EXP] / r[C.AW]);
+  });
+  Object.keys(lists).forEach(function (k) { var a = lists[k]; if (a.length < 4) return; a.sort(function (x, y) { return x - y; }); med[k] = a[Math.floor(a.length / 2)]; });
+  var agg = {}, dropped = 0;
   rows.forEach(function (r) {
     var k = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DP], a = agg[k];
+    var bad = !(r[C.EXP] > 0) || !(r[C.AW] >= 10);
+    if (!bad && med[k]) { var x = r[C.EXP] / r[C.AW]; bad = x < med[k] / 3 || x > med[k] * 3; }
+    if (bad) { dropped++; return; }
     if (!a) a = agg[k] = [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DP], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0];
     var door = r[C.DTYPE] === 'DOOR', pick = Math.abs(r[C.PCHG] || 0) > 1e-9;
     a[6] += r[C.EXP]; a[7] += r[C.AW]; a[8]++;
@@ -483,7 +500,7 @@ function pcRebuildMonth_(m, idx) {
   pcWriteGz_('MONTH_' + m + '.json.gz', rows);
   idx.dataVer = Date.now();   // page answers in the script cache are renewed
   pcWriteGz_('AGG_' + m + '.json.gz', Object.keys(agg).map(function (k) { return agg[k]; }));
-  idx.months[m] = { rows: rows.length, src: src };
+  idx.months[m] = { rows: rows.length, src: src, outliers: dropped };
 }
 
 /* ---------- column mapping (same header synonyms as the GR P&L dashboard) ---------- */
