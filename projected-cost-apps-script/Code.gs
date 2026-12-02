@@ -40,7 +40,7 @@ var PC = {
   ARCHIVE_FOLDER_NAME: 'GR_ARCHIVE',
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
   COMPANIES: ['PARIVAHAN', 'EXPRESS'],
-  AGG_VER: 3,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out)
+  AGG_VER: 4,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out; v4: + Branch+Merge Station and Branch+Destination sums)
   MS_VER: 1,     // Merge Station column; a change re-reads the sources in place (the cache stays in use meanwhile)
   SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
@@ -136,7 +136,21 @@ function pcBenchMake_(from, to) {
     });
   });
   var rows = Object.keys(sum).map(function (k) { return sum[k]; });
-  var gz = Utilities.gzip(Utilities.newBlob(JSON.stringify({ ok: true, rows: rows }), 'application/json'));
+  // fallback levels (Branch + Merge Station, Branch + Destination) and each Delivery Point's usual Merge Station
+  var sm = {}, sd = {}, dp = {};
+  var addTo = function (o, a) { var k = a[0] + '|' + a[1] + '|' + a[2] + '|' + a[3], s = o[k]; if (!s) o[k] = a.slice(); else for (var i = 6; i < a.length; i++) s[i] = (s[i] || 0) + a[i]; };
+  Object.keys(idx.months).sort().forEach(function (m) {
+    if (m > to) return;   // Merge Station of a Delivery Point: all months up to the benchmark end
+    var f = pcCacheFile_('AGGX_' + m + '.json.gz'); if (!f) return;
+    var x = pcReadGz_(f);
+    (x.dpMs || []).forEach(function (p) { var k = p[0] + '|' + p[1] + '|' + p[2]; dp[k] = dp[k] || {}; dp[k][p[3]] = (dp[k][p[3]] || 0) + p[4]; });
+    if (m < from) return;
+    (x.ms || []).forEach(function (a) { addTo(sm, a); });
+    (x.dest || []).forEach(function (a) { addTo(sd, a); });
+  });
+  var vals = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
+  var dpMs = Object.keys(dp).map(function (k) { var c = dp[k], best = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0]; return k.split('|').concat([best]); });
+  var gz = Utilities.gzip(Utilities.newBlob(JSON.stringify({ ok: true, rows: rows, rowsMs: vals(sm), rowsDest: vals(sd), dpMs: dpMs }), 'application/json'));
   return JSON.stringify({ ok: true, enc: 'gzip-b64', data: Utilities.base64Encode(gz.getBytes()) });
 }
 
@@ -189,7 +203,7 @@ function pcRefresh() {
     if (!queue && idx.aggVer !== PC.AGG_VER) {   // new benchmark rule: rebuild only the month sums (no new reading)
       queue = Object.keys(idx.months || {}).sort().map(function (m) { return { type: 'month', m: m }; });
       if (!queue.length) queue = null;
-      idx.aggVer = PC.AGG_VER; pcLog_(idx, 'Benchmark rule v' + PC.AGG_VER + ' (outliers left out): month sums rebuilt');
+      idx.aggVer = PC.AGG_VER; pcLog_(idx, 'Benchmark rule v' + PC.AGG_VER + ': month sums rebuilt');
     }
     if (!queue) queue = pcPlan_(idx);
     while (queue.length) {
@@ -481,7 +495,7 @@ function pcRebuildMonth_(m, idx) {
   idx.months = idx.months || {};
   if (!rows.length) {
     delete idx.months[m];
-    ['MONTH_', 'AGG_'].forEach(function (p) { var f = pcCacheFile_(p + m + '.json.gz'); if (f) f.setTrashed(true); });
+    ['MONTH_', 'AGG_', 'AGGX_'].forEach(function (p) { var f = pcCacheFile_(p + m + '.json.gz'); if (f) f.setTrashed(true); });
     return;
   }
   /* Outliers are left out of the benchmark sums (the GRs stay in the month view):
@@ -492,7 +506,16 @@ function pcRebuildMonth_(m, idx) {
     var k = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DP]; (lists[k] = lists[k] || []).push(r[C.EXP] / r[C.AW]);
   });
   Object.keys(lists).forEach(function (k) { var a = lists[k]; if (a.length < 4) return; a.sort(function (x, y) { return x - y; }); med[k] = a[Math.floor(a.length / 2)]; });
-  var agg = {}, dropped = 0;
+  var agg = {}, aggM = {}, aggD = {}, dpMs = {}, dropped = 0;
+  var add = function (a, r, door, pick) {
+    a[6] += r[C.EXP]; a[7] += r[C.AW]; a[8]++;
+    if (!door && !pick) { a[9] += r[C.EXP]; a[10] += r[C.AW]; a[11]++; }
+    if (door) a[12] += r[C.AW];
+    if (pick) a[13] += r[C.AW];
+  };
+  rows.forEach(function (r) {
+    var ms0 = String(r[C.MS] || ''); if (ms0 && ms0 !== 'UNSPECIFIED') { var pk = r[C.LT] + '|' + r[C.CO] + '|' + r[C.DP] + '|' + ms0; dpMs[pk] = (dpMs[pk] || 0) + 1; }
+  });
   rows.forEach(function (r) {
     var k = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DP], a = agg[k];
     var bad = !(r[C.EXP] > 0) || !(r[C.AW] >= 10);
@@ -504,7 +527,15 @@ function pcRebuildMonth_(m, idx) {
     if (!door && !pick) { a[9] += r[C.EXP]; a[10] += r[C.AW]; a[11]++; }   // plain GRs: the benchmark base
     if (door) a[12] += r[C.AW];
     if (pick) a[13] += r[C.AW];
+    // fallback levels for routes with no Branch + Delivery Point history: Branch + Merge Station, Branch + Destination
+    var ms = String(r[C.MS] || '');
+    if (ms && ms !== 'UNSPECIFIED') { var km = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + ms;
+      add(aggM[km] = aggM[km] || [r[C.LT], r[C.CO], r[C.BRANCH], ms, r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick); }
+    var kd = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DEST];
+    add(aggD[kd] = aggD[kd] || [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DEST], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick);
   });
+  var vals = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
+  pcWriteGz_('AGGX_' + m + '.json.gz', { ms: vals(aggM), dest: vals(aggD), dpMs: Object.keys(dpMs).map(function (k) { return k.split('|').concat([dpMs[k]]); }) });
   pcWriteGz_('MONTH_' + m + '.json.gz', rows);
   idx.dataVer = Date.now();   // page answers in the script cache are renewed
   pcWriteGz_('AGG_' + m + '.json.gz', Object.keys(agg).map(function (k) { return agg[k]; }));
