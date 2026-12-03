@@ -228,7 +228,7 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
   <div class="f-group"><label>Delivery Point</label><div class="ms-wrap" data-ms="dp"></div></div>
   <div class="f-group"><label>Delivery Type</label><select id="fDoor"><option value="">All</option><option value="DOOR">Door</option><option value="GODOWN">Godown / other</option></select></div>
   <div class="f-group"><label>Pickup</label><select id="fPick"><option value="">All</option><option value="Y">Pickup (expense ≠ 0)</option><option value="N">No pickup</option></select></div>
-  <div class="f-group"><label>Cost History</label><select id="fHist"><option value="">All</option><option value="Y">With history</option><option value="DP">Matched: Branch + Delivery Point</option><option value="MS">Matched: Branch + Merge Station</option><option value="DEST">Matched: Branch + Destination</option><option value="N">No Cost History</option></select></div>
+  <div class="f-group"><label>Cost History</label><select id="fHist"><option value="">All</option><option value="Y">With history</option><option value="DP">Matched: Branch + Delivery Point</option><option value="MS">Matched: Branch + Merge Station</option><option value="DEST">Matched: Branch + Destination</option><option value="PX">Projected = Actual (rule)</option><option value="N">No Cost History</option></select></div>
   <div class="f-group"><label>Benchmark Flag</label><select id="fFlag"><option value="">All</option><option value="Y">Flagged pairs</option><option value="N">Not flagged</option></select></div>
   <button class="btn btn-sm" id="btnReset">Reset filters</button>
 </div>
@@ -339,7 +339,10 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
             <label><input type="checkbox" checked disabled> 1 · Origin Branch + Delivery Point</label>
             <label><input type="checkbox" id="cfgMs"> 2 · Origin Branch + Merge Station</label>
             <label><input type="checkbox" id="cfgDest"> 3 · Origin Branch + Destination</label>
-            <label>Route used only with at least <input type="number" step="1" min="1" id="cfgMinGr"> history GRs</label></div>
+            <label><input type="checkbox" id="cfgMinOn"> Route with fewer than <input type="number" step="1" min="1" id="cfgMinGr"> history GRs → Projected Cost = Actual Cost</label></div>
+          <div class="mrow"><b>Projected = Actual</b>
+            <label><input type="checkbox" id="cfgNhOn"> No route history → Projected Cost = Actual Cost</label>
+            <label><input type="checkbox" id="cfgCapOn"> Benchmark CPK above ₹<input type="number" step="1" min="1" id="cfgCapCpk">/kg and AWeight above <input type="number" step="1" min="0" id="cfgCapAw"> kg → Projected Cost = Actual Cost</label></div>
           <div class="mrow"><b>Add-ons</b>
             <label>Door delivery ₹/kg <input type="number" step="0.1" min="0" id="cfgDoor"></label>
             <label>Pickup charge ₹/kg <input type="number" step="0.1" min="0" id="cfgPick"></label></div>
@@ -350,9 +353,9 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
         </div>
         <div class="logic">
           <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month, Parivahan LTL, only <b>plain GRs</b> (not DOOR delivery, Pickup Charge = 0):<br>Σ Total Expense ÷ Σ Actual Weight.<br><span style="color:var(--muted)">A route with no plain GR uses all its GRs less the door / pickup add-on (flag "No plain GRs").<br>Outliers are left out: Total Expense 0, AWeight under 10 kg, or cost per kg below ⅓ or above 3× the route's median of that month.</span></div>
-          <div class="lg"><span class="n">2</span><b>Which history is used</b> (each GR of the month)<br>1 · Origin Branch + Delivery Point.<br>2 · If none: Origin Branch + Merge Station.<br>3 · If none: Origin Branch + Destination.<br>A route with only 1 history GR is not used (minimum set above, default 2): the next level is tried.<br><span style="color:var(--muted)">A GR whose file has no Merge Station takes its Delivery Point's usual Merge Station. GR Drill shows "Cost matched on".</span></div>
+          <div class="lg"><span class="n">2</span><b>Which history is used</b> (each GR of the month)<br>1 · Origin Branch + Delivery Point.<br>2 · If none: Origin Branch + Merge Station.<br>3 · If none: Origin Branch + Destination.<br>If the route found has only 1 history GR (minimum set above, default 2): Projected Cost = Actual Cost.<br><span style="color:var(--muted)">A GR whose file has no Merge Station takes its Delivery Point's usual Merge Station. GR Drill shows "Cost matched on".</span></div>
           <div class="lg"><span class="n">3</span><b>Projected Cost</b><br>Benchmark CPK × Actual Weight<br>+ <span class="cfgDoorTxt">₹1</span> × Actual Weight if Delivery Type = DOOR<br>+ <span class="cfgPickTxt">₹1</span> × Actual Weight if Pickup Charge ≠ 0</div>
-          <div class="lg"><span class="n">4</span><b>No history</b><br>No match at any switched-on level. The GR shows <span class="pill nh">No Cost History Available</span> and is kept out of cost, revenue and GP totals (counted in "No History").</div>
+          <div class="lg"><span class="n">4</span><b>Projected = Actual</b> (each can be switched off above)<br>• No route history at any level → Projected Cost = Actual Cost; the GR stays in all totals.<br>• Route with only 1 history GR → Projected Cost = Actual Cost.<br>• Benchmark CPK above ₹50/kg and AWeight above 30 kg → Projected Cost = Actual Cost.<br>Remarks column in GR Drill says which rule. With the rules off, a no-history GR shows <span class="pill nh">No Cost History Available</span> and is kept out of the totals.</div>
           <div class="lg"><span class="n">5</span><b>Compare</b><br>Actual Cost = ERP Total Expense.<br>Variance = Actual − Projected. <span class="num-fav">Green</span> = actual below projection, <span class="num-adv">red</span> = above.</div>
           <div class="lg"><span class="n">6</span><b>GP</b><br>Projected GP = Total Revenue (Total Freight) − Projected Cost.<br>Actual GP = Total Revenue − Actual Cost.<br>GP% = GP ÷ Revenue.</div>
         </div>
@@ -373,7 +376,7 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
 const DB_NAME='projcost_v1', STORE='kv', SNAP_KEY='rows', CFG_KEY='projcost_live_cfg';
 const LACS=1e5;
 /* Metrics Definition settings (saved in this browser) */
-const MCFG_KEY='pc_metrics_cfg', MCFG_DEF={useMs:true,useDest:true,door:1,pick:1,thin:3,high:3,minGr:2};
+const MCFG_KEY='pc_metrics_cfg', MCFG_DEF={useMs:true,useDest:true,door:1,pick:1,thin:3,high:3,minGr:2,minOn:true,nhOn:true,capOn:true,capCpk:50,capAw:30};
 let MCFG=Object.assign({},MCFG_DEF); try{ Object.assign(MCFG,JSON.parse(localStorage.getItem(MCFG_KEY)||'{}')); }catch(e){}
 const LVL_NAME={DP:'Branch + Delivery Point',MS:'Branch + Merge Station',DEST:'Branch + Destination'};
 const $=id=>document.getElementById(id);
@@ -575,14 +578,18 @@ async function compute(){
   const cur=[];
   for (const r of rowsM){
     /* match order: Branch + Delivery Point → Branch + Merge Station → Branch + Destination (each level can be switched off in Metrics Definition) */
-    const ok=b=>b&&b.cpk!=null&&b.an>=MCFG.minGr?b:null;   // a route with fewer history GRs than the minimum (default 2) is not used: next level
+    /* the first level with any history decides; if that route has fewer history GRs than the minimum (default 2) → Projected = Actual */
     let ms=r.ms&&r.ms!=='UNSPECIFIED'?r.ms:'', msFromDp=false; if(!ms&&dpMs.has(r.dp)){ ms=dpMs.get(r.dp); msFromDp=true; }
-    const b=ok(bench.get(bkey(r.lt,r.company,r.branch,r.dp)))
-      || (MCFG.useMs&&ms?ok(benchMs.get(bkey(r.lt,r.company,r.branch,ms))):null)
-      || (MCFG.useDest?ok(benchDest.get(bkey(r.lt,r.company,r.branch,r.dest))):null);
+    const cands=[bench.get(bkey(r.lt,r.company,r.branch,r.dp)), MCFG.useMs&&ms?benchMs.get(bkey(r.lt,r.company,r.branch,ms)):null, MCFG.useDest?benchDest.get(bkey(r.lt,r.company,r.branch,r.dest)):null];
+    const first=cands.find(x=>x&&x.cpk!=null)||null;
+    const thin=first&&MCFG.minOn&&first.an<MCFG.minGr?first:null, b=thin?null:first;
     const door=r.dtype==='DOOR', pick=hasPickup(r);
-    const g={r, door, pick, b, lvl:b?b.lvl:'', ms, msFromDp};
-    if (g.b){ b.cur++; g.cpk=b.cpk; g.base=b.cpk*r.aw; g.dd=door?r.aw*MCFG.door:0; g.pk=pick?r.aw*MCFG.pick:0; g.proj=g.base+g.dd+g.pk; g.flag=b.flags.join(' · '); }
+    const g={r, door, pick, b, thin, lvl:b?b.lvl:'', ms, msFromDp};
+    if (g.b){ b.cur++; g.cpk=b.cpk; g.base=b.cpk*r.aw; g.dd=door?r.aw*MCFG.door:0; g.pk=pick?r.aw*MCFG.pick:0; g.proj=g.base+g.dd+g.pk; g.flag=b.flags.join(' · ');
+      if (MCFG.capOn && g.cpk>MCFG.capCpk && r.aw>MCFG.capAw){ g.px='CAP'; g.proj=r.exp; g.remark='Benchmark CPK ₹'+g.cpk.toFixed(2)+'/kg above ₹'+MCFG.capCpk+'/kg with AWeight above '+MCFG.capAw+' kg: Projected Cost = Actual Cost'; } }
+    else if (thin){ g.px='ONE'; g.proj=r.exp; g.remark='Only '+thin.an+' history GR on '+LVL_NAME[thin.lvl]+' ('+thin.dp+'): Projected Cost = Actual Cost'; }
+    else if (MCFG.nhOn){ g.px='NH'; g.proj=r.exp; g.remark='No route history available: Projected Cost = Actual Cost'; }
+    g.inc=!!(g.b||g.px);   // in cost / revenue / GP totals
     cur.push(g);
   }
   S.calc={M,from,to,bench,benchMs,benchDest,ltCpk,cur,byCo};
@@ -600,16 +607,18 @@ function inFilter(g, skipLt){
   if (f.dp.size&&!f.dp.has(r.dp)) return false;
   const d=$('fDoor').value; if (d==='DOOR'&&!g.door) return false; if (d==='GODOWN'&&g.door) return false;
   const p=$('fPick').value; if (p==='Y'&&!g.pick) return false; if (p==='N'&&g.pick) return false;
-  const h=$('fHist').value; if (h==='Y'&&!g.b) return false; if (h==='N'&&g.b) return false; if ((h==='DP'||h==='MS'||h==='DEST')&&g.lvl!==h) return false;
+  const h=$('fHist').value; if (h==='Y'&&!g.b) return false; if (h==='N'&&(g.b||g.thin)) return false; if ((h==='DP'||h==='MS'||h==='DEST')&&g.lvl!==h) return false; if (h==='PX'&&!g.px) return false;
   const fl=$('fFlag').value; if (fl==='Y'&&!(g.b&&g.flag)) return false; if (fl==='N'&&g.b&&g.flag) return false;
   return true;
 }
 function filtered(skipLt){ return S.calc.cur.filter(g=>inFilter(g,skipLt)); }
 function agg(list){
-  const a={n:0,ms:0,dst:0,nh:0,nhRev:0,door:0,pick:0,aw:0,awAll:0,rev:0,revAll:0,proj:0,act:0,flag:0};
+  const a={n:0,one:0,px:0,ms:0,dst:0,nh:0,nhRev:0,door:0,pick:0,aw:0,awAll:0,rev:0,revAll:0,proj:0,act:0,flag:0};
   for (const g of list){
     a.n++; a.revAll+=g.r.rev; a.awAll+=g.r.aw; if(g.door)a.door++; if(g.pick)a.pick++;
-    if (!g.b){ a.nh++; a.nhRev+=g.r.rev; continue; }
+    if (!g.b&&!g.thin){ a.nh++; a.nhRev+=g.r.rev; }
+    if (g.px) a.px++; if (g.thin) a.one++;
+    if (!g.inc) continue;
     if(g.lvl==='MS')a.ms++; if(g.lvl==='DEST')a.dst++;
     a.aw+=g.r.aw; a.rev+=g.r.rev; a.proj+=g.proj; a.act+=g.r.exp; if(g.flag)a.flag++;
   }
@@ -622,6 +631,7 @@ function agg(list){
 const MEAS=[
   {k:'n',h:'GRs',f:a=>fmtCount(a.n),x:a=>a.n},
   {k:'nh',h:'No History',u:'GRs',f:a=>a.nh?`<span class="num-adv">${fmtCount(a.nh)}</span>`:'0',x:a=>a.nh},
+  {k:'px',h:'Proj = Actual',u:'GRs',f:a=>fmtCount(a.px),x:a=>a.px},
   {k:'door',h:'Door Dlv',u:'GRs',f:a=>fmtCount(a.door),x:a=>a.door},
   {k:'pick',h:'Pickup',u:'GRs',f:a=>fmtCount(a.pick),x:a=>a.pick},
   {k:'aw',h:'AWeight',u:'Tons',f:a=>fmtT(a.aw),x:a=>+(a.aw/1000).toFixed(3)},
@@ -653,14 +663,14 @@ function renderTop(){
   const a=agg(filtered());
   const card=(t,v,f,c,tip)=>`<div class="kpi-card ${c}" title="${esc(tip||'')}"><h3>${t}</h3><div class="kv">${v}</div><div class="kpi-foot">${f}</div></div>`;
   $('kpis').innerHTML=[
-    card('GR Count · '+ltName,fmtCount(a.n),fmtCount(a.n-a.nh)+' with history ('+fmtCount(a.ms)+' via Merge Station, '+fmtCount(a.dst)+' via Destination) · '+fmtCount(a.nh)+' no history','grey'),
+    card('GR Count · '+ltName,fmtCount(a.n),fmtCount(a.n-a.nh-a.one)+' with history ('+fmtCount(a.ms)+' via Merge Station, '+fmtCount(a.dst)+' via Destination) · '+fmtCount(a.one)+' only 1 history GR · '+fmtCount(a.nh)+' no history','grey'),
     card('Projected Cost',fmtLacs(a.proj),'Proj CPK ₹'+a.pcpk.toFixed(2)+'/kg','amber',fmtRupee(a.proj)),
     card('Actual Cost (ERP)',fmtLacs(a.act),'Actual CPK ₹'+a.acpk.toFixed(2)+'/kg','amber',fmtRupee(a.act)),
     card('Variance (Actual − Proj)',`<span class="${cls(a.varc,true)}">${fmtLacs(a.varc)}</span>`,(safeDiv(a.varc,a.proj)*100>=0?'+':'')+(safeDiv(a.varc,a.proj)*100).toFixed(1)+'% vs projected · '+(a.varc<=0?'Favourable':'Adverse'),a.varc<=0?'fav':'adv',fmtRupee(a.varc)),
-    card('Total Revenue',fmtLacs(a.rev),'GRs with history · all GRs '+fmtLacs(a.revAll),'blue',fmtRupee(a.rev)),
+    card('Total Revenue',fmtLacs(a.rev),'GRs in totals · all GRs '+fmtLacs(a.revAll),'blue',fmtRupee(a.rev)),
     card('Projected GP',`<span class="${cls(a.pgp)}">${fmtLacs(a.pgp)}</span>`,'Proj GP% '+fmtPct(a.pgpp),a.pgp>=0?'fav':'adv',fmtRupee(a.pgp)),
     card('Actual GP',`<span class="${cls(a.agp)}">${fmtLacs(a.agp)}</span>`,'Actual GP% '+fmtPct(a.agpp),a.agp>=0?'fav':'adv',fmtRupee(a.agp)),
-    card('No Cost History',fmtCount(a.nh)+' GRs',fmtLacs(a.nhRev)+' revenue not projected',a.nh?'adv':'grey')
+    card('No Cost History',fmtCount(a.nh)+' GRs',fmtLacs(a.nhRev)+(MCFG.nhOn?' revenue · counted at Actual Cost':' revenue not projected')+' · '+fmtCount(a.px)+' GRs Proj = Actual',a.nh?'adv':'grey')
   ].join('');
 }
 
@@ -782,17 +792,18 @@ const GRC=[
   {k:'ms',h:'Merge Station',l:1,v:g=>g.ms,f:g=>esc(g.ms||'—')+(g.msFromDp?' <span style="color:var(--muted)">(from DP)</span>':'')},
   {k:'aw',h:'AWeight',u:'kg',v:g=>g.r.aw,f:g=>fmtCount(g.r.aw)},
   {k:'lvl',h:'Cost matched on',l:1,v:g=>g.lvl,f:g=>g.b?`<span class="pill ${g.lvl==='DP'?'gd':'door'}">${LVL_NAME[g.lvl]}</span>`:'—',x:g=>g.b?LVL_NAME[g.lvl]:''},
-  {k:'cpk',h:'Bench CPK',u:'₹/kg',c:1,v:g=>g.b?g.cpk:-1,f:g=>g.b?g.cpk.toFixed(2):'—',x:g=>g.b?+g.cpk.toFixed(4):''},
-  {k:'base',h:'CPK × AWt',u:'₹',c:1,v:g=>g.b?g.base:-1,f:g=>g.b?fmtRupee(g.base):'—',x:g=>g.b?Math.round(g.base):''},
-  {k:'dd',h:'+ Door charge',u:'₹',c:1,v:g=>g.b?g.dd:-1,f:g=>g.b?fmtRupee(g.dd):'—',x:g=>g.b?Math.round(g.dd):''},
-  {k:'pk',h:'+ Pickup charge',u:'₹',c:1,v:g=>g.b?g.pk:-1,f:g=>g.b?fmtRupee(g.pk):'—',x:g=>g.b?Math.round(g.pk):''},
-  {k:'proj',h:'Projected Cost',u:'₹',c:1,v:g=>g.b?g.proj:-1,f:g=>g.b?`<b>${fmtRupee(g.proj)}</b>`:'<span class="pill nh">No Cost History Available</span>',x:g=>g.b?Math.round(g.proj):'No Cost History Available'},
+  {k:'cpk',h:'Bench CPK',u:'₹/kg',c:1,v:g=>g.b?g.cpk:-1,f:g=>g.b?(g.px?`<s style="color:var(--muted)">${g.cpk.toFixed(2)}</s>`:g.cpk.toFixed(2)):'—',x:g=>g.b?+g.cpk.toFixed(4):''},
+  {k:'base',h:'CPK × AWt',u:'₹',c:1,v:g=>g.b&&!g.px?g.base:-1,f:g=>g.b&&!g.px?fmtRupee(g.base):'—',x:g=>g.b&&!g.px?Math.round(g.base):''},
+  {k:'dd',h:'+ Door charge',u:'₹',c:1,v:g=>g.b&&!g.px?g.dd:-1,f:g=>g.b&&!g.px?fmtRupee(g.dd):'—',x:g=>g.b&&!g.px?Math.round(g.dd):''},
+  {k:'pk',h:'+ Pickup charge',u:'₹',c:1,v:g=>g.b&&!g.px?g.pk:-1,f:g=>g.b&&!g.px?fmtRupee(g.pk):'—',x:g=>g.b&&!g.px?Math.round(g.pk):''},
+  {k:'proj',h:'Projected Cost',u:'₹',c:1,v:g=>g.inc?g.proj:-1,f:g=>g.inc?`<b>${fmtRupee(g.proj)}</b>${g.px?' <span class="pill flag">= Actual</span>':''}`:'<span class="pill nh">No Cost History Available</span>',x:g=>g.inc?Math.round(g.proj):'No Cost History Available'},
   {k:'exp',h:'Actual Cost',u:'₹',v:g=>g.r.exp,f:g=>fmtRupee(g.r.exp),x:g=>Math.round(g.r.exp)},
-  {k:'varc',h:'Variance',u:'Act − Proj',v:g=>g.b?g.r.exp-g.proj:0,f:g=>g.b?`<span class="${cls(g.r.exp-g.proj,true)}">${fmtRupee(g.r.exp-g.proj)}</span>`:'',x:g=>g.b?Math.round(g.r.exp-g.proj):''},
+  {k:'varc',h:'Variance',u:'Act − Proj',v:g=>g.inc?g.r.exp-g.proj:0,f:g=>g.inc?`<span class="${cls(g.r.exp-g.proj,true)}">${fmtRupee(g.r.exp-g.proj)}</span>`:'',x:g=>g.inc?Math.round(g.r.exp-g.proj):''},
   {k:'rev',h:'Total Revenue',u:'₹',v:g=>g.r.rev,f:g=>fmtRupee(g.r.rev),x:g=>Math.round(g.r.rev)},
-  {k:'pgp',h:'Projected GP',u:'₹',c:1,v:g=>g.b?g.r.rev-g.proj:0,f:g=>g.b?`<span class="${cls(g.r.rev-g.proj)}">${fmtRupee(g.r.rev-g.proj)}</span>`:'—',x:g=>g.b?Math.round(g.r.rev-g.proj):''},
+  {k:'pgp',h:'Projected GP',u:'₹',c:1,v:g=>g.inc?g.r.rev-g.proj:0,f:g=>g.inc?`<span class="${cls(g.r.rev-g.proj)}">${fmtRupee(g.r.rev-g.proj)}</span>`:'—',x:g=>g.inc?Math.round(g.r.rev-g.proj):''},
   {k:'agp',h:'Actual GP',u:'₹',v:g=>g.r.rev-g.r.exp,f:g=>`<span class="${cls(g.r.rev-g.r.exp)}">${fmtRupee(g.r.rev-g.r.exp)}</span>`,x:g=>Math.round(g.r.rev-g.r.exp)},
-  {k:'flag',h:'Benchmark Flag',l:1,v:g=>g.flag||'',f:g=>g.flag?`<span class="pill flag">${esc(g.flag)}</span>`:''}
+  {k:'flag',h:'Benchmark Flag',l:1,v:g=>g.flag||'',f:g=>g.flag?`<span class="pill flag">${esc(g.flag)}</span>`:''},
+  {k:'remark',h:'Remarks',l:1,v:g=>g.remark||'',f:g=>esc(g.remark||'')}
 ];
 function grList(){
   let list=filtered();
@@ -809,7 +820,7 @@ function renderGr(){
   const scope=$('grScope'); if (S.grScope){ scope.classList.remove('hide'); scope.innerHTML=S.grScope.map(x=>esc(x[1])).join(' › ')+' <a href="#" id="grScopeClear" style="color:var(--red);margin-left:6px">✕</a>'; } else scope.classList.add('hide');
   const t=agg(list);
   $('grTable').innerHTML=`<thead><tr>${GRC.map(c=>`<th class="${c.l?'l':''} ${c.c?'calc':''}" data-k="${c.k}">${c.h}${arrow(c.k)}${c.u?`<span class="unit-head">${c.u}</span>`:''}</th>`).join('')}</tr></thead>
-  <tbody>${sl.map(g=>`<tr${g.b?'':' style="background:#fffafa"'}>${GRC.map(c=>`<td class="${c.l?'l':''}">${c.f?c.f(g):esc(c.v(g))}</td>`).join('')}</tr>`).join('')}</tbody>
+  <tbody>${sl.map(g=>`<tr${g.inc&&!g.px?'':' style="background:#fffafa"'}>${GRC.map(c=>`<td class="${c.l?'l':''}">${c.f?c.f(g):esc(c.v(g))}</td>`).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><td class="l">Total</td><td colspan="11" class="l">${fmtCount(t.n)} GRs · ${fmtCount(t.nh)} no history</td><td>${fmtCount(t.awAll)}</td><td>${fmtCpk(t.pcpk)}</td><td></td><td></td><td></td><td>${fmtRupee(t.proj)}</td><td>${fmtRupee(t.act)}</td><td><span class="${cls(t.varc,true)}">${fmtRupee(t.varc)}</span></td><td>${fmtRupee(t.revAll)}</td><td>${fmtRupee(t.pgp)}</td><td>${fmtRupee(t.revAll-list.reduce((s,g)=>s+g.r.exp,0))}</td><td></td></tr></tfoot>`;
   $('grPager').innerHTML=`${fmtCount(list.length)} GRs · page ${S.grPage+1} of ${pages} <button class="btn btn-sm" data-gp="-1" ${S.grPage?'':'disabled'}>‹ Prev</button><button class="btn btn-sm" data-gp="1" ${S.grPage<pages-1?'':'disabled'}>Next ›</button>`;
   S.grExportList=list;
@@ -848,7 +859,7 @@ function renderNoHist(){
     else (other.get(k)||other.set(k,new Set()).get(k)).add(a[0]+' '+(a[1]==='EXPRESS'?'Express':a[1]==='PARIVAHAN'?'Parivahan':a[1]));
   }
   const g=new Map();
-  for (const x of filtered()){ if (x.b) continue; const r=x.r, k=r.branch+'|'+r.dp; let a=g.get(k); if(!a) g.set(k,a={branch:r.branch,dp:r.dp,zone:r.zone,n:0,rev:0,aw:0}); a.n++; a.rev+=r.rev; a.aw+=r.aw; }
+  for (const x of filtered()){ if (x.b||x.thin) continue; const r=x.r, k=r.branch+'|'+r.dp; let a=g.get(k); if(!a) g.set(k,a={branch:r.branch,dp:r.dp,zone:r.zone,n:0,rev:0,aw:0}); a.n++; a.rev+=r.rev; a.aw+=r.aw; }
   const list=[...g.values()].map(a=>{
     let why;
     if (other.has(a.branch+'|'+a.dp)) why='History only as '+[...other.get(a.branch+'|'+a.dp)].join(', ');
@@ -922,18 +933,18 @@ function doExport(which,fmt){
 
 /* ---------- render / events ---------- */
 /* ---------- 5 · Metrics Definition settings ---------- */
-function cfgShow(){ $('cfgMs').checked=MCFG.useMs; $('cfgDest').checked=MCFG.useDest; $('cfgDoor').value=MCFG.door; $('cfgPick').value=MCFG.pick; $('cfgThin').value=MCFG.thin; $('cfgHigh').value=MCFG.high; $('cfgMinGr').value=MCFG.minGr;
+function cfgShow(){ $('cfgMs').checked=MCFG.useMs; $('cfgDest').checked=MCFG.useDest; $('cfgDoor').value=MCFG.door; $('cfgPick').value=MCFG.pick; $('cfgThin').value=MCFG.thin; $('cfgHigh').value=MCFG.high; $('cfgMinGr').value=MCFG.minGr; $('cfgMinOn').checked=MCFG.minOn; $('cfgNhOn').checked=MCFG.nhOn; $('cfgCapOn').checked=MCFG.capOn; $('cfgCapCpk').value=MCFG.capCpk; $('cfgCapAw').value=MCFG.capAw;
   document.querySelectorAll('.cfgDoorTxt').forEach(e=>e.textContent='₹'+MCFG.door); document.querySelectorAll('.cfgPickTxt').forEach(e=>e.textContent='₹'+MCFG.pick);
   const d=JSON.stringify(MCFG)===JSON.stringify(Object.assign({},MCFG,MCFG_DEF)); $('cfgNote').textContent=d?'Default settings':'Changed from default (door/pickup default ₹1/kg)'; }
 async function cfgApply(next){ MCFG=next; try{ localStorage.setItem(MCFG_KEY,JSON.stringify(MCFG)); }catch(e){} cfgShow(); if(S.calc) await recalc(); }
 function cfgRead(){ const n=(id,d)=>{ const v=parseFloat($(id).value); return isFinite(v)&&v>=0?v:d; };
-  return {useMs:$('cfgMs').checked,useDest:$('cfgDest').checked,door:n('cfgDoor',1),pick:n('cfgPick',1),thin:Math.max(1,Math.round(n('cfgThin',3))),high:Math.max(1,n('cfgHigh',3)),minGr:Math.max(1,Math.round(n('cfgMinGr',2)))}; }
+  return {useMs:$('cfgMs').checked,useDest:$('cfgDest').checked,door:n('cfgDoor',1),pick:n('cfgPick',1),thin:Math.max(1,Math.round(n('cfgThin',3))),high:Math.max(1,n('cfgHigh',3)),minGr:Math.max(1,Math.round(n('cfgMinGr',2))),minOn:$('cfgMinOn').checked,nhOn:$('cfgNhOn').checked,capOn:$('cfgCapOn').checked,capCpk:n('cfgCapCpk',50),capAw:n('cfgCapAw',30)}; }
 document.addEventListener('DOMContentLoaded',()=>{ cfgShow(); $('cfgApply').onclick=()=>cfgApply(cfgRead()); $('cfgReset').onclick=()=>cfgApply(Object.assign({},MCFG_DEF)); });
 function refresh(){
   renderTop();
   if (S.page==='src') renderSrc();
   if (S.page==='zone') renderZone(); else if (S.page==='circle') renderCircle(); else if (S.page==='gr') renderGr(); else if (S.page==='bench') renderBench();
-  const c=S.calc, nh=c.cur.filter(g=>!g.b).length, fl=c.cur.filter(g=>g.flag).length;
+  const c=S.calc, nh=c.cur.filter(g=>!g.b&&!g.thin).length, fl=c.cur.filter(g=>g.flag).length;
   /* data period of the analysis month: first and last GR date loaded */
   let d0='', d1=''; for (const g of c.cur){ const d=g.r.dt; if(!d0||d<d0)d0=d; if(!d1||d>d1)d1=d; }
   const mEnd=new Date(+c.M.slice(0,4), +c.M.slice(5,7), 0).getDate(), lastDay=d1?+d1.slice(8,10):0, partial=d1&&lastDay<mEnd;
