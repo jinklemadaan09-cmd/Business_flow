@@ -43,7 +43,8 @@ var PC = {
   ARCHIVE_FOLDER_NAME: 'GR_ARCHIVE',
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
   COMPANIES: ['PARIVAHAN', 'EXPRESS'],
-  AGG_VER: 5,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out; v4: + Merge Station / Destination sums; v5: + door-only, pickup-only, door+pickup sums)
+  AGG_VER: 6,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out; v4: + Merge Station / Destination sums; v5: + door-only, pickup-only, door+pickup sums; v6: + weight band sums AGGB)
+  BANDS: [50, 200, 1000],   // weight bands for the GR rate: < 50 kg, 50-200, 200-1000, 1000+ kg
   MS_VER: 1,     // Merge Station column; a change re-reads the sources in place (the cache stays in use meanwhile)
   SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
@@ -142,11 +143,12 @@ function pcMonthMake_(m) {
 }
 
 /** Page: benchmark sums for months from..to (inclusive). Rows: [lt, company, branch, dp, zone, circle, Σexp, Σaw, n]. */
-function pcBench(from, to) {
+function pcBench(from, to, h) {
   if (from < PC.HISTORY_FROM) from = PC.HISTORY_FROM;
-  return pcCached_('B|' + from + '|' + to, function () { return pcBenchMake_(from, to); });
+  var hb = (h === undefined || h === null || h === '') ? null : Math.max(0, +h || 0);
+  return pcCached_('B|' + from + '|' + to + (hb === null ? '' : '|h' + hb), function () { return pcBenchMake_(from, to, hb); });
 }
-function pcBenchMake_(from, to) {
+function pcBenchMake_(from, to, hb) {
   var idx = pcIndex_(), sum = {};
   Object.keys(idx.months).sort().forEach(function (m) {
     if (m < from || m > to) return;
@@ -171,8 +173,40 @@ function pcBenchMake_(from, to) {
   });
   var vals = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
   var dpMs = Object.keys(dp).map(function (k) { var c = dp[k], best = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0]; return k.split('|').concat([best]); });
-  var gz = Utilities.gzip(Utilities.newBlob(JSON.stringify({ ok: true, rows: rows, rowsMs: vals(sm), rowsDest: vals(sd), dpMs: dpMs }), 'application/json'));
+  var out = { ok: true, rows: rows, rowsMs: vals(sm), rowsDest: vals(sd), dpMs: dpMs };
+  if (hb !== null) {   // weight band sums; recent months count more: month weight = 0.5 ^ ((age - 1) / half-life), age 1 = the month before the analysis month
+    var mi = function (x) { return +x.slice(0, 4) * 12 + +x.slice(5, 7); }, T = mi(to) + 1, sb = {};
+    Object.keys(idx.months).sort().forEach(function (m) {
+      if (m < from || m > to) return;
+      var f = pcCacheFile_('AGGB_' + m + '.json.gz'); if (!f) return;
+      var kw = hb > 0 ? Math.pow(0.5, (T - mi(m) - 1) / hb) : 1;
+      pcReadGz_(f).forEach(function (a) { var k = a[0] + '|' + a[1] + '|' + a[2] + '|' + a[3] + '|' + a[4], s = sb[k];
+        if (!s) s = sb[k] = [a[0], a[1], a[2], a[3], a[4], 0, 0, 0]; s[5] += kw * a[5]; s[6] += kw * a[6]; s[7] += a[7]; });
+    });
+    out.rowsB = vals(sb).map(function (a) { a[5] = Math.round(a[5] * 100) / 100; a[6] = Math.round(a[6] * 100) / 100; return a; });
+    out.bands = PC.BANDS;
+  }
+  var gz = Utilities.gzip(Utilities.newBlob(JSON.stringify(out), 'application/json'));
   return JSON.stringify({ ok: true, enc: 'gzip-b64', data: Utilities.base64Encode(gz.getBytes()) });
+}
+
+/** Weight band sums of one month (Parivahan LTL): [level 0 DP / 1 Merge Station / 2 Destination, branch, key, GR type 0 plain / 1 door / 2 pickup / 3 both, band, Σexp, Σaw, n] */
+function pcBandSums_(rows, med) {
+  var o = {};
+  var put = function (lvl, r, key, t, b) { var k = lvl + '|' + r[C.BRANCH] + '|' + key + '|' + t + '|' + b, a = o[k];
+    if (!a) a = o[k] = [lvl, r[C.BRANCH], key, t, b, 0, 0, 0]; a[5] += r[C.EXP]; a[6] += r[C.AW]; a[7]++; };
+  rows.forEach(function (r) {
+    if (r[C.LT] !== 'LTL' || r[C.CO] !== 'PARIVAHAN') return;
+    if (!(r[C.EXP] > 0) || !(r[C.AW] >= 10)) return;
+    var mk = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DP];
+    if (med[mk]) { var x = r[C.EXP] / r[C.AW]; if (x < med[mk] / 3 || x > med[mk] * 3) return; }
+    var door = r[C.DTYPE] === 'DOOR', pick = Math.abs(r[C.PCHG] || 0) > 1e-9, t = door && pick ? 3 : door ? 1 : pick ? 2 : 0;
+    var b = 0; while (b < PC.BANDS.length && r[C.AW] >= PC.BANDS[b]) b++;
+    put(0, r, r[C.DP], t, b);
+    var ms = String(r[C.MS] || ''); if (ms && ms !== 'UNSPECIFIED') put(1, r, ms, t, b);
+    put(2, r, r[C.DEST], t, b);
+  });
+  return Object.keys(o).map(function (k) { return o[k]; });
 }
 
 /** Page button: refresh now (runs until the time limit, then continues on its own). */
@@ -527,7 +561,7 @@ function pcRebuildMonth_(m, idx) {
   idx.months = idx.months || {};
   if (!rows.length) {
     delete idx.months[m];
-    ['MONTH_', 'AGG_', 'AGGX_'].forEach(function (p) { var f = pcCacheFile_(p + m + '.json.gz'); if (f) f.setTrashed(true); });
+    ['MONTH_', 'AGG_', 'AGGX_', 'AGGB_'].forEach(function (p) { var f = pcCacheFile_(p + m + '.json.gz'); if (f) f.setTrashed(true); });
     return;
   }
   /* Outliers are left out of the benchmark sums (the GRs stay in the month view):
@@ -573,6 +607,7 @@ function pcRebuildMonth_(m, idx) {
     add(aggD[kd] = aggD[kd] || [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DEST], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick);
   });
   var vals = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
+  pcWriteGz_('AGGB_' + m + '.json.gz', pcBandSums_(rows, med));
   pcWriteGz_('AGGX_' + m + '.json.gz', { ms: vals(aggM), dest: vals(aggD), dpMs: Object.keys(dpMs).map(function (k) { return k.split('|').concat([dpMs[k]]); }) });
   pcWriteGz_('MONTH_' + m + '.json.gz', rows);
   idx.dataVer = Date.now();   // page answers in the script cache are renewed
