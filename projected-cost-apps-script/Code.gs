@@ -64,7 +64,7 @@ function doGet(e) {
 /* ---------- website (Cloudflare Pages) → same calls as google.script.run ----------
    GET <exec URL>?fn=pcMeta&a=[...]&k=<ACCESS_KEY>  →  {"v": <result>}  or  {"__err": "..."}
    ACCESS_KEY (script property) is the password the website asks for once; blank = no password. */
-var PC_PAGE_FUNCTIONS_ = { pcMeta: true, pcMonth: true, pcBench: true, pcRefreshNow: true, pcRebuildHistoryNow: true };
+var PC_PAGE_FUNCTIONS_ = { pcMeta: true, pcMonth: true, pcMonthAgg: true, pcBench: true, pcRefreshNow: true, pcRebuildHistoryNow: true };
 /** Last locked month: LOCKED_TO, or a later month once the LOCK_DAY of the month after it has come. */
 function pcLockedTo_() {
   var now = new Date(), ist = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd'), y = +ist.slice(0, 4), m = +ist.slice(5, 7), d = +ist.slice(8, 10);
@@ -101,7 +101,7 @@ function pcPageCall_(fn, args, key) {
 /** Page: what is available. */
 function pcMeta() {
   var idx = pcIndex_();
-  var months = Object.keys(idx.months).sort().map(function (m) { return { m: m, rows: idx.months[m].rows, src: idx.months[m].src }; });
+  var months = Object.keys(idx.months).sort().map(function (m) { return { m: m, rows: idx.months[m].rows, src: idx.months[m].src, ver: idx.months[m].ver || '' }; });
   return JSON.stringify({ ok: true, months: months, historyFrom: PC.HISTORY_FROM, refreshedAt: idx.refreshedAt || '',
     engine: idx.engine || {}, archive: Object.keys(idx.archive || {}).map(function (k) { return idx.archive[k].name; }),
     files: Object.keys(idx.newFiles || {}).map(function (k) { var f = idx.newFiles[k]; return { name: f.name, company: f.company, months: f.months, rows: f.rows, note: f.note || '' }; }),
@@ -141,6 +141,14 @@ function pcMonthMake_(m) {
   if (!f) return JSON.stringify({ ok: true, rows: [] });
   return JSON.stringify({ ok: true, enc: 'gzip-b64', data: Utilities.base64Encode(f.getBlob().getBytes()) });
 }
+
+/** Page: one month's benchmark sums (the page adds months itself and keeps each month until its ver changes). */
+function pcMonthAgg(m) { return pcCached_('A|' + m, function () {
+  var a = pcCacheFile_('AGG_' + m + '.json.gz'), x = pcCacheFile_('AGGX_' + m + '.json.gz'), b = pcCacheFile_('AGGB_' + m + '.json.gz');
+  var out = { ok: true, m: m, agg: a ? pcReadGz_(a) : [], aggx: x ? pcReadGz_(x) : {}, aggb: b ? pcReadGz_(b) : [] };
+  var gz = Utilities.gzip(Utilities.newBlob(JSON.stringify(out), 'application/json'));
+  return JSON.stringify({ ok: true, enc: 'gzip-b64', data: Utilities.base64Encode(gz.getBytes()) });
+}); }
 
 /** Page: benchmark sums for months from..to (inclusive). Rows: [lt, company, branch, dp, zone, circle, Σexp, Σaw, n]. */
 function pcBench(from, to, h) {
@@ -612,7 +620,7 @@ function pcRebuildMonth_(m, idx) {
   pcWriteGz_('MONTH_' + m + '.json.gz', rows);
   idx.dataVer = Date.now();   // page answers in the script cache are renewed
   pcWriteGz_('AGG_' + m + '.json.gz', Object.keys(agg).map(function (k) { return agg[k]; }));
-  idx.months[m] = { rows: rows.length, src: src, outliers: dropped };
+  idx.months[m] = { rows: rows.length, src: src, outliers: dropped, ver: String(Date.now()) };   // ver: the page keeps a month's data until its ver changes
 }
 
 /* ---------- column mapping (same header synonyms as the GR P&L dashboard) ---------- */
