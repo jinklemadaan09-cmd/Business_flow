@@ -169,6 +169,20 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
 .mcfg .mrow{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:6px 0;font-size:13px}
 .mcfg .mrow b{min-width:130px;color:var(--navy)}
 .mcfg input[type=number]{width:64px;padding:3px 5px}
+.hs{position:relative;display:inline-block}
+.hs-btn{height:30px;min-width:190px;border:1px solid #c7d3df;background:#fff;border-radius:8px;padding:4px 10px;color:#18344f;font-weight:700;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hs-btn.active{border-color:#0a3159;background:#f2f7fb}
+.hs-panel{position:absolute;right:0;top:34px;width:260px;max-height:420px;overflow:auto;background:#fff;border:1px solid #c7d3df;border-radius:9px;box-shadow:0 10px 28px rgba(10,49,89,.18);z-index:350;padding:8px;display:none}
+.hs-panel.open{display:block}
+.hs-help{font-size:10.5px;color:#6b7686;padding:3px 5px 7px;border-bottom:1px solid #e4e9ef;margin-bottom:4px;line-height:1.35}
+.hs-opt{display:flex;align-items:center;gap:8px;padding:5px;border-radius:6px;font-size:12px;color:#26384b;cursor:pointer}
+.hs-opt:hover{background:#eef5fb}
+.hs-act{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #e4e9ef;margin-top:5px;padding-top:7px}
+.hs-act button{border:0;background:transparent;color:#0a5f9e;font-weight:700;font-size:11px;cursor:pointer;padding:3px 5px}
+td.hier,th.hier{text-align:left;white-space:nowrap}
+.tbtn{background:#eef2fb;border:1px solid #c7d3ef;color:var(--navy);border-radius:4px;padding:0 5px;font-size:11px;margin-right:5px;cursor:pointer;font-weight:700;min-width:18px}
+.tbtn:hover{background:var(--navy);color:#fff}
+.hs-warn{color:#fbbf24;font-weight:700}
 </style>
 </head>
 <body>
@@ -180,6 +194,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
   <div class="h-right">
     <div class="h-stat">GRs loaded <b id="hsRows">0</b></div>
     <div class="h-stat">Data <b id="hsRange">—</b></div>
+    <div class="h-stat" id="hsPeriodBox">Analysis period <b id="hsPeriod">—</b></div>
     <div class="h-stat">Source <b id="hsSrc">—</b></div>
     <button class="btn btn-ghost btn-sm" id="btnUpload">⬆ Upload GR file(s)</button>
     <button class="btn btn-ghost btn-sm" id="btnLive">⟳ Live engine</button>
@@ -243,11 +258,12 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
       <div class="panel">
         <div class="panel-head">
           <div><h2>Zone Summary <span class="muted" style="font-weight:500;font-size:12px" id="zoneSub"></span></h2>
-            <div class="panel-sub">Click ⊞ to drill down. The last level opens the GRs. Amounts in ₹ Lacs, weight in Tons.</div></div>
+            <div class="panel-sub">Use <b>+</b> for step-by-step side drill, or pick several Hierarchy Levels to show them as columns together. Pick the columns in Measures. Amounts in ₹ Lacs, weight in Tons.</div></div>
           <div class="panel-tools">
-            <div class="lvl-picker" id="lvlPicker"></div>
-            <button class="btn btn-sm" id="btnExpand">⊞ Expand next level</button>
-            <button class="btn btn-sm" id="btnCollapse">⊟ Collapse all</button>
+            <div class="hs" data-ht="zone" data-kind="hier"></div>
+            <div class="hs" data-ht="zone" data-kind="meas"></div>
+            <button class="btn btn-sm" data-htx="zone" data-act="expand">+ Expand next level</button>
+            <button class="btn btn-sm" data-htx="zone" data-act="collapse">− Collapse all</button>
             <button class="btn btn-sm" data-export="zone" data-fmt="xlsx">⬇ Excel</button>
             <button class="btn btn-sm" data-export="zone" data-fmt="pdf">⬇ PDF</button>
           </div>
@@ -259,8 +275,12 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
     <section class="page" id="page-circle">
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Circle Summary</h2><div class="panel-sub">One row per origin circle. Click a row to open its GRs. Click a header to sort.</div></div>
+          <div><h2>Circle Summary <span class="muted" style="font-weight:500;font-size:12px" id="circleSub"></span></h2><div class="panel-sub">Use <b>+</b> for step-by-step side drill, or pick several Hierarchy Levels to show them as columns together. Click a header to sort (levels picked), click a row to open its GRs.</div></div>
           <div class="panel-tools">
+            <div class="hs" data-ht="circle" data-kind="hier"></div>
+            <div class="hs" data-ht="circle" data-kind="meas"></div>
+            <button class="btn btn-sm" data-htx="circle" data-act="expand">+ Expand next level</button>
+            <button class="btn btn-sm" data-htx="circle" data-act="collapse">− Collapse all</button>
             <button class="btn btn-sm" data-export="circle" data-fmt="xlsx">⬇ Excel</button>
             <button class="btn btn-sm" data-export="circle" data-fmt="pdf">⬇ PDF</button>
           </div>
@@ -307,7 +327,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
     </section>
 
     <section class="page" id="page-src">
-      <div class="panel"><h2>Data Sources</h2><div class="panel-sub">History comes from the GR PNL Engine (and its half-year archive). New months come from the Drive folder "Projected cost": one file per month for Parivahan and one for Express. A monthly file replaces the engine rows of the same month and company.</div>
+      <div class="panel"><h2>Data Sources</h2><div class="panel-sub">History Apr-2025 → the locked month is saved once and not read again. Newer months come only from the GR P&amp;L master (engine) and update at every refresh; each month locks on the 10th of the next month. The Drive folder "Projected cost" is no longer used.</div>
       <div id="srcBody"></div></div>
     </section>
     <section class="page" id="page-defs">
@@ -318,7 +338,8 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
           <div class="mrow"><b>Cost match order</b>
             <label><input type="checkbox" checked disabled> 1 · Origin Branch + Delivery Point</label>
             <label><input type="checkbox" id="cfgMs"> 2 · Origin Branch + Merge Station</label>
-            <label><input type="checkbox" id="cfgDest"> 3 · Origin Branch + Destination</label></div>
+            <label><input type="checkbox" id="cfgDest"> 3 · Origin Branch + Destination</label>
+            <label>Route used only with at least <input type="number" step="1" min="1" id="cfgMinGr"> history GRs</label></div>
           <div class="mrow"><b>Add-ons</b>
             <label>Door delivery ₹/kg <input type="number" step="0.1" min="0" id="cfgDoor"></label>
             <label>Pickup charge ₹/kg <input type="number" step="0.1" min="0" id="cfgPick"></label></div>
@@ -329,7 +350,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
         </div>
         <div class="logic">
           <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month, Parivahan LTL, only <b>plain GRs</b> (not DOOR delivery, Pickup Charge = 0):<br>Σ Total Expense ÷ Σ Actual Weight.<br><span style="color:var(--muted)">A route with no plain GR uses all its GRs less the door / pickup add-on (flag "No plain GRs").<br>Outliers are left out: Total Expense 0, AWeight under 10 kg, or cost per kg below ⅓ or above 3× the route's median of that month.</span></div>
-          <div class="lg"><span class="n">2</span><b>Which history is used</b> (each GR of the month)<br>1 · Origin Branch + Delivery Point.<br>2 · If none: Origin Branch + Merge Station.<br>3 · If none: Origin Branch + Destination.<br><span style="color:var(--muted)">A GR whose file has no Merge Station takes its Delivery Point's usual Merge Station. GR Drill shows "Cost matched on".</span></div>
+          <div class="lg"><span class="n">2</span><b>Which history is used</b> (each GR of the month)<br>1 · Origin Branch + Delivery Point.<br>2 · If none: Origin Branch + Merge Station.<br>3 · If none: Origin Branch + Destination.<br>A route with only 1 history GR is not used (minimum set above, default 2): the next level is tried.<br><span style="color:var(--muted)">A GR whose file has no Merge Station takes its Delivery Point's usual Merge Station. GR Drill shows "Cost matched on".</span></div>
           <div class="lg"><span class="n">3</span><b>Projected Cost</b><br>Benchmark CPK × Actual Weight<br>+ <span class="cfgDoorTxt">₹1</span> × Actual Weight if Delivery Type = DOOR<br>+ <span class="cfgPickTxt">₹1</span> × Actual Weight if Pickup Charge ≠ 0</div>
           <div class="lg"><span class="n">4</span><b>No history</b><br>No match at any switched-on level. The GR shows <span class="pill nh">No Cost History Available</span> and is kept out of cost, revenue and GP totals (counted in "No History").</div>
           <div class="lg"><span class="n">5</span><b>Compare</b><br>Actual Cost = ERP Total Expense.<br>Variance = Actual − Projected. <span class="num-fav">Green</span> = actual below projection, <span class="num-adv">red</span> = above.</div>
@@ -352,7 +373,7 @@ tr.morerow td{background:#fffdf6 !important;font-size:11px;color:var(--blue);cur
 const DB_NAME='projcost_v1', STORE='kv', SNAP_KEY='rows', CFG_KEY='projcost_live_cfg';
 const LACS=1e5;
 /* Metrics Definition settings (saved in this browser) */
-const MCFG_KEY='pc_metrics_cfg', MCFG_DEF={useMs:true,useDest:true,door:1,pick:1,thin:3,high:3};
+const MCFG_KEY='pc_metrics_cfg', MCFG_DEF={useMs:true,useDest:true,door:1,pick:1,thin:3,high:3,minGr:2};
 let MCFG=Object.assign({},MCFG_DEF); try{ Object.assign(MCFG,JSON.parse(localStorage.getItem(MCFG_KEY)||'{}')); }catch(e){}
 const LVL_NAME={DP:'Branch + Delivery Point',MS:'Branch + Merge Station',DEST:'Branch + Destination'};
 const $=id=>document.getElementById(id);
@@ -554,7 +575,7 @@ async function compute(){
   const cur=[];
   for (const r of rowsM){
     /* match order: Branch + Delivery Point → Branch + Merge Station → Branch + Destination (each level can be switched off in Metrics Definition) */
-    const ok=b=>b&&b.cpk!=null?b:null;
+    const ok=b=>b&&b.cpk!=null&&b.an>=MCFG.minGr?b:null;   // a route with fewer history GRs than the minimum (default 2) is not used: next level
     let ms=r.ms&&r.ms!=='UNSPECIFIED'?r.ms:'', msFromDp=false; if(!ms&&dpMs.has(r.dp)){ ms=dpMs.get(r.dp); msFromDp=true; }
     const b=ok(bench.get(bkey(r.lt,r.company,r.branch,r.dp)))
       || (MCFG.useMs&&ms?ok(benchMs.get(bkey(r.lt,r.company,r.branch,ms))):null)
@@ -645,52 +666,111 @@ function renderTop(){
 
 /* ---------- 1 · Zone summary (hierarchy) ---------- */
 function groupBy(list,k){ const m=new Map(); for(const g of list){ const v=g.r[k]; let a=m.get(v); if(!a){a=[];m.set(v,a);} a.push(g);} return m; }
-function renderLvlPicker(){
-  $('lvlPicker').innerHTML='<b style="color:var(--navy);margin-right:4px">Levels:</b>'+LEVELS.map((l,i)=>`<span class="lv ${S.levels.includes(l.k)?'on':''}" data-lv="${l.k}">${l.n}</span>${i<LEVELS.length-1?'<span class="arrow">›</span>':''}`).join('')+'<span class="arrow">›</span><span class="lv on" style="cursor:default">GR</span>';
+/* ---------- 1 + 2 · Zone and Circle tables: same hierarchy system as GR P&L Yield Analysis ----------
+   Hierarchy Levels empty = "+ Drill" (step-by-step side drill, parent repeated in each row);
+   one or more levels picked = those levels shown together as columns. Measures = which columns are shown. */
+const HIER=[['zone','Zone'],['circle','Circle'],['branch','Origin Branch'],['ms','Merge Station'],['dest','Destination'],['dp','Delivery Point'],['cngr','Consignor'],['lvl','Cost matched on'],['gr','GR']];
+const hName=k=>(HIER.find(h=>h[0]===k)||[k,k])[1];
+const hv=(g,k)=>k==='ms'?(g.ms||'UNSPECIFIED'):k==='lvl'?(g.b?LVL_NAME[g.lvl]:'No cost history'):String(g.r[k]==null||g.r[k]===''?'UNSPECIFIED':g.r[k]);
+const HT_KEY='pc_ht_cfg';
+const HT={ zone:{drill:['zone','circle','branch','dp','gr'],sel:[],meas:MEAS.map(m=>m.k),exp:new Set(),sort:{k:'revAll',d:-1}},
+           circle:{drill:['circle','branch','dp','gr'],sel:[],meas:MEAS.map(m=>m.k),exp:new Set(),sort:{k:'revAll',d:-1}} };
+try{ const c=JSON.parse(localStorage.getItem(HT_KEY)||'{}'); for(const t in HT) if(c[t]){ if(Array.isArray(c[t].sel)) HT[t].sel=c[t].sel.filter(k=>HIER.some(h=>h[0]===k)); if(Array.isArray(c[t].meas)&&c[t].meas.length) HT[t].meas=c[t].meas.filter(k=>MEAS.some(m=>m.k===k)); } }catch(e){}
+function htSave(){ try{ const o={}; for(const t in HT) o[t]={sel:HT[t].sel,meas:HT[t].meas}; localStorage.setItem(HT_KEY,JSON.stringify(o)); }catch(e){} }
+const htMeas=t=>MEAS.filter(m=>HT[t].meas.includes(m.k));
+function htControls(t){
+  const st=HT[t];
+  document.querySelectorAll(`.hs[data-ht="${t}"]`).forEach(w=>{
+    const kind=w.dataset.kind, open=w.querySelector('.hs-panel.open')?' open':'';
+    if (kind==='hier'){
+      const names=st.sel.map(hName);
+      w.innerHTML=`<button type="button" class="hs-btn ${names.length?'active':''}">${names.length?'Hierarchy Levels: '+names.length+' selected':'Hierarchy Levels: + Drill'} <span>▾</span></button>
+        <div class="hs-panel${open}"><div class="hs-help">Select one or more levels to display them as columns together. Clear selection to return to normal <b>+</b> drill mode (${st.drill.map(hName).join(' › ')}).</div>
+        ${HIER.map(([k,n])=>`<label class="hs-opt"><input type="checkbox" value="${k}" ${st.sel.includes(k)?'checked':''}> <span>${n}</span></label>`).join('')}
+        <div class="hs-act"><button type="button" data-a="all">Select all</button><button type="button" data-a="clear">Clear / + Drill</button></div></div>`;
+    } else {
+      w.innerHTML=`<button type="button" class="hs-btn ${st.meas.length<MEAS.length?'active':''}">Measures: ${st.meas.length} selected <span>▾</span></button>
+        <div class="hs-panel${open}"><div class="hs-help">Tick the columns to show in this table.</div>
+        ${MEAS.map(m=>`<label class="hs-opt"><input type="checkbox" value="${m.k}" ${st.meas.includes(m.k)?'checked':''}> <span>${m.h}${m.u?' <span style="color:var(--muted)">('+m.u+')</span>':''}</span></label>`).join('')}
+        <div class="hs-act"><button type="button" data-a="all">Select all</button><button type="button" data-a="clear">Clear</button></div></div>`;
+    }
+    w.querySelector('.hs-btn').onclick=e=>{ e.stopPropagation(); const p=w.querySelector('.hs-panel'); const was=p.classList.contains('open'); document.querySelectorAll('.hs-panel.open').forEach(x=>x.classList.remove('open')); if(!was){ p.classList.add('open'); p.style.left=''; p.style.right=''; const r=p.getBoundingClientRect(); if(r.left<8){ p.style.left='0'; p.style.right='auto'; } } };
+    const pnl=w.querySelector('.hs-panel'); pnl.onclick=e=>e.stopPropagation();
+    pnl.querySelectorAll('input').forEach(cb=>cb.onchange=()=>{
+      if (kind==='hier'){ const set=new Set(st.sel); cb.checked?set.add(cb.value):set.delete(cb.value); st.sel=HIER.map(h=>h[0]).filter(k=>set.has(k)); st.exp.clear(); }
+      else { const set=new Set(st.meas); cb.checked?set.add(cb.value):set.delete(cb.value); st.meas=MEAS.map(m=>m.k).filter(k=>set.has(k)); }
+      htSave(); renderHt(t); });
+    pnl.querySelectorAll('[data-a]').forEach(bn=>bn.onclick=()=>{
+      const all=bn.dataset.a==='all';
+      if (kind==='hier'){ st.sel=all?HIER.map(h=>h[0]):[]; st.exp.clear(); } else st.meas=all?MEAS.map(m=>m.k):[];
+      htSave(); renderHt(t); });
+  });
+  document.querySelectorAll(`[data-htx="${t}"]`).forEach(b=>b.style.display=st.sel.length?'none':'');
 }
-function renderZone(){
-  const list=filtered(), lv=S.levels, out=[], exportRows=[];
-  $('zoneSub').textContent='· LTL · '+coName()+' · '+monLabel(S.calc.M);
-  const sortRev=(a,b)=>b[1].rev-a[1].rev;
-  const walk=(items,depth,path)=>{
-    const k=lv[depth];
-    const groups=[...groupBy(items,k).entries()].map(([v,g])=>[v,agg(g),g]).sort((a,b)=>b[1].revAll-a[1].revAll);
-    for (const [v,a,g] of groups){
-      const p=path+'¦'+v, open=S.expanded.has(p);
-      out.push(`<tr class="lvl${depth}"><td class="l sticky" style="padding-left:${10+depth*18}px"><button class="hier-toggle" data-p="${esc(p)}">${open?'⊟':'⊞'}</button>${esc(v)}<span class="lvl-tag">${LEVELS.find(x=>x.k===k).n}</span></td>${tds(a)}</tr>`);
-      exportRows.push([ '  '.repeat(depth)+v, LEVELS.find(x=>x.k===k).n, ...MEAS.map(m=>m.x(a)) ]);
-      if (!open) continue;
-      if (depth+1<lv.length) walk(g,depth+1,p);
-      else {
-        const grs=g.slice().sort((x,y)=>y.r.rev-x.r.rev), show=grs.slice(0,25);
-        for (const x of show) out.push(grInline(x,depth+1));
-        if (grs.length>25) out.push(`<tr class="morerow"><td class="l sticky" style="padding-left:${28+depth*18}px" data-scope="${esc(p)}" colspan="1">… ${grs.length-25} more GRs → open all in GR Drill</td><td colspan="${MEAS.length}"></td></tr>`);
-      }
+document.addEventListener('click',()=>document.querySelectorAll('.hs-panel.open').forEach(x=>x.classList.remove('open')));
+function htGroup(list,k){ const m=new Map(); for(const g of list){ const v=hv(g,k); let a=m.get(v); if(!a){a=[];m.set(v,a);} a.push(g);} return m; }
+const HT_MAX=3000;
+function htNodes(t,list){   // + drill: visible nodes, parents repeated
+  const st=HT[t], lv=st.drill, out=[];
+  const walk=(items,level,path)=>{
+    const k=lv[level], groups=[...htGroup(items,k).entries()].map(([v,g])=>({v,g,a:agg(g)})).sort((x,y)=>y.a.revAll-x.a.revAll);
+    for (const x of groups){
+      if (out.length>=HT_MAX) return;
+      const p=path.concat([x.v]), key=p.join('␟'), leaf=level===lv.length-1;
+      out.push({path:p,key,level,leaf,a:x.a,g:x.g});
+      if (!leaf && st.exp.has(key)) walk(x.g,level+1,p);
     }
   };
-  if (lv.length) walk(list,0,'');
-  const t=agg(list);
-  $('zoneTable').innerHTML=`<thead><tr><th class="l sticky">${lv.map(k=>LEVELS.find(x=>x.k===k).n).join(' › ')} › GR</th>${MEAS.map(m=>th(m)).join('')}</tr></thead><tbody>${out.join('')}</tbody><tfoot><tr><td class="l sticky">Grand Total</td>${tds(t)}</tr></tfoot>`;
-  S.zoneExport={head:['Name','Level',...MEAS.map(m=>m.h+(m.u?' ('+m.u+')':''))],rows:[...exportRows,['Grand Total','',...MEAS.map(m=>m.x(t))]]};
+  walk(list,0,[]); return out;
 }
-function grInline(g,depth){
-  const r=g.r, a=agg([g]);
-  const label=`${r.gr} · ${esc(r.cngr.slice(0,24))} · <span class="pill ${g.door?'door':'gd'}">${g.door?'DOOR':(r.dtype||'—')}</span>${g.pick?' <span class="pill flag">PICKUP</span>':''}${g.b?'':' <span class="pill nh">No Cost History Available</span>'}${g.flag?` <span class="pill flag" title="${esc(g.flag)}">⚠</span>`:''}`;
-  return `<tr class="grrow"><td class="l sticky" style="padding-left:${12+depth*18}px">${label}</td>${tds(a)}</tr>`;
+function htTd(a,meas){ return meas.map(m=>`<td>${m.f(a)}</td>`).join(''); }
+function renderHt(t){
+  htControls(t);
+  const st=HT[t], meas=htMeas(t), list=filtered(), tbl=$(t==='zone'?'zoneTable':'circleTable');
+  $(t==='zone'?'zoneSub':'circleSub').textContent='· LTL · '+coName()+' · '+monLabel(S.calc.M);
+  const tot=agg(list), arrow=k=>st.sel.length&&st.sort.k===k?(st.sort.d>0?' ▲':' ▼'):'';
+  let head, body, cols, exp=[];
+  if (st.sel.length){
+    cols=st.sel;
+    const m=new Map();
+    for (const g of list){ const vals=cols.map(k=>hv(g,k)), key=vals.join('␟'); let x=m.get(key); if(!x){x={vals,g:[]};m.set(key,x);} x.g.push(g); }
+    let rows=[...m.values()].map(x=>Object.assign(x,{a:agg(x.g)}));
+    const sk=st.sort, ci=cols.indexOf(sk.k);
+    rows.sort((x,y)=> ci>=0 ? sk.d*String(x.vals[ci]).localeCompare(String(y.vals[ci])) : sk.d*((x.a[sk.k]||0)-(y.a[sk.k]||0)));
+    exp=rows.map(x=>[...x.vals,...meas.map(mm=>mm.x(x.a))]);
+    body=rows.slice(0,HT_MAX).map(x=>`<tr data-scope="${esc(JSON.stringify(cols.map((k,i)=>[k,x.vals[i]])))}" style="cursor:pointer">${x.vals.map(v=>`<td class="l hier">${esc(v)}</td>`).join('')}${htTd(x.a,meas)}</tr>`).join('')
+      +(rows.length>HT_MAX?`<tr><td class="l" colspan="${cols.length+meas.length}">Showing ${HT_MAX} of ${fmtCount(rows.length)} rows. Excel has all of them.</td></tr>`:'');
+    head=cols.map(k=>`<th class="l hier" data-k="${k}">${hName(k)}${arrow(k)}</th>`).join('')+meas.map(mm=>th(Object.assign({},mm,{h:mm.h+arrow(mm.k)}))).join('');
+  } else {
+    const nodes=htNodes(t,list), depth=nodes.length?Math.max(...nodes.map(n=>n.level)):0;
+    cols=st.drill.slice(0,depth+1);
+    body=nodes.map(n=>{
+      let cells='';
+      for (let i=0;i<=depth;i++){
+        let btn='';
+        if (i===0&&n.level>0) btn+=`<button class="tbtn" data-collapse="${esc(n.path.slice(0,n.level).join('␟'))}" title="Collapse parent">−</button>`;
+        if (i===n.level&&!n.leaf) btn+=`<button class="tbtn" data-key="${esc(n.key)}">${st.exp.has(n.key)?'−':'+'}</button>`;
+        cells+=`<td class="l hier">${btn}${i<=n.level?esc(n.path[i]):'—'}</td>`;
+      }
+      return `<tr class="lvl${Math.min(n.level,3)}" data-scope="${esc(JSON.stringify(n.path.map((v,i)=>[st.drill[i],v])))}">${cells}${htTd(n.a,meas)}</tr>`;
+    }).join('')+(nodes.length>=HT_MAX?`<tr><td class="l" colspan="${depth+1+meas.length}">Showing the first ${HT_MAX} rows. Collapse some levels to see the rest.</td></tr>`:'');
+    exp=nodes.map(n=>[...cols.map((k,i)=>i<=n.level?n.path[i]:''),...meas.map(mm=>mm.x(n.a))]);
+    head=cols.map(k=>`<th class="l hier">${hName(k)}</th>`).join('')+meas.map(mm=>th(mm)).join('');
+  }
+  const blanks=Array(Math.max(0,cols.length-1)).fill('<td></td>').join('');
+  tbl.innerHTML=`<thead><tr>${head}</tr></thead><tbody>${body}</tbody><tfoot><tr><td class="l hier">Grand Total</td>${blanks}${htTd(tot,meas)}</tr></tfoot>`;
+  S[t+'Export']={head:[...cols.map(hName),...meas.map(mm=>mm.h+(mm.u?' ('+mm.u+')':''))],rows:[...exp,['Grand Total',...Array(Math.max(0,cols.length-1)).fill(''),...meas.map(mm=>mm.x(tot))]]};
 }
-
-/* ---------- 2 · Circle summary ---------- */
-function renderCircle(){
-  const list=filtered(), m=new Map();
-  for (const g of list){ const k=g.r.zone+'|'+g.r.circle; let a=m.get(k); if(!a){a={zone:g.r.zone,circle:g.r.circle,l:[]};m.set(k,a);} a.l.push(g); }
-  let rows=[...m.values()].map(x=>Object.assign(x,{a:agg(x.l)}));
-  const sk=S.circleSort; rows.sort((x,y)=> sk.k==='zone'||sk.k==='circle' ? sk.d*String(x[sk.k]).localeCompare(String(y[sk.k])) : sk.d*((x.a[sk.k]||0)-(y.a[sk.k]||0)));
-  const t=agg(list), arrow=k=>sk.k===k?(sk.d>0?' ▲':' ▼'):'';
-  $('circleTable').innerHTML=`<thead><tr><th class="l sticky" data-k="circle" style="min-width:200px">Circle${arrow('circle')}</th><th class="l" data-k="zone">Zone${arrow('zone')}</th>${MEAS.map(mm=>th(Object.assign({},mm,{h:mm.h+arrow(mm.k)}))).join('')}</tr></thead>
-   <tbody>${rows.map(x=>`<tr data-circle="${esc(x.circle)}" style="cursor:pointer"><td class="l sticky" style="min-width:200px">${esc(x.circle)}</td><td class="l">${esc(x.zone)}</td>${tds(x.a)}</tr>`).join('')}</tbody>
-   <tfoot><tr><td class="l sticky">Grand Total</td><td class="l">${rows.length} circles</td>${tds(t)}</tr></tfoot>`;
-  S.circleExport={head:['Circle','Zone',...MEAS.map(m=>m.h+(m.u?' ('+m.u+')':''))],rows:[...rows.map(x=>[x.circle,x.zone,...MEAS.map(m=>m.x(x.a))]),['Grand Total','',...MEAS.map(m=>m.x(t))]]};
+function htClick(t,e){
+  const st=HT[t];
+  const kb=e.target.closest('[data-key]'); if(kb){ e.stopPropagation(); const k=kb.dataset.key; if(st.exp.has(k)) [...st.exp].filter(x=>x===k||x.startsWith(k+'␟')).forEach(x=>st.exp.delete(x)); else st.exp.add(k); renderHt(t); return; }
+  const cb=e.target.closest('[data-collapse]'); if(cb){ e.stopPropagation(); const k=cb.dataset.collapse; [...st.exp].filter(x=>x===k||x.startsWith(k+'␟')).forEach(x=>st.exp.delete(x)); renderHt(t); return; }
+  const h=e.target.closest('th'); if(h&&h.dataset.k){ if(!st.sel.length) return; const k=h.dataset.k; st.sort={k,d:st.sort.k===k?-st.sort.d:(st.sel.includes(k)?1:-1)}; renderHt(t); return; }
+  const r=e.target.closest('tr[data-scope]'); if(r){ try{ S.grScope=JSON.parse(r.dataset.scope); showPage('gr'); }catch(_){} }
 }
+function htExpandNext(t){ const st=HT[t], nodes=htNodes(t,filtered()); const closed=nodes.filter(n=>!n.leaf&&!st.exp.has(n.key)); if(!closed.length) return; const lvl=Math.min(...closed.map(n=>n.level)); closed.filter(n=>n.level===lvl).forEach(n=>st.exp.add(n.key)); renderHt(t); }
+function renderZone(){ renderHt('zone'); }
+function renderCircle(){ renderHt('circle'); }
 
 /* ---------- 3 · GR drill ---------- */
 const GRC=[
@@ -716,7 +796,7 @@ const GRC=[
 ];
 function grList(){
   let list=filtered();
-  if (S.grScope){ const sc=S.grScope; list=list.filter(g=>sc.every(([k,v])=>g.r[k]===v)); }
+  if (S.grScope){ const sc=S.grScope; list=list.filter(g=>sc.every(([k,v])=>hv(g,k)===v)); }
   const q=$('grSearch').value.trim().toUpperCase();
   if (q) list=list.filter(g=>(g.r.gr+' '+g.r.cngr+' '+g.r.branch+' '+g.r.dp+' '+g.r.dest).toUpperCase().includes(q));
   const c=GRC.find(x=>x.k===S.grSort.k), d=S.grSort.d;
@@ -789,12 +869,15 @@ function renderNoHist(){
 }
 
 /* ---------- 6 · Data sources ---------- */
+const nextMonth=m=>{ let y=+m.slice(0,4), mm=+m.slice(5,7)+1; if(mm>12){mm=1;y++;} return y+'-'+String(mm).padStart(2,'0'); };
+document.addEventListener('click',async e=>{ if(e.target&&e.target.id==='btnRebuildHist'){ if(!confirm('Read all history months again? It runs in the background for 15–30 minutes; the dashboard keeps working.')) return;
+  try{ S.meta=await gasJson('pcRebuildHistoryNow'); renderSrc(); }catch(err){ alert('Could not start: '+err.message); } } });
 function renderSrc(){
   if (!VIA_LINK){ $('srcBody').innerHTML='<div class="panel-sub">Opened as a local file: data = '+esc(S.src)+'.</div>'+(S.notes||[]).map(n=>'<div>'+esc(n)+'</div>').join(''); return; }
   const m=S.meta, e=m.engine||{};
   const months=m.months.map(x=>`<tr><td class="l">${monLabel(x.m)}</td><td>${fmtCount(x.rows)}</td><td class="l">${Object.keys(x.src||{}).sort().map(k=>`<span class="pill ${k.startsWith('FILE')?'door':'gd'}">${esc(k)} ${fmtCount(x.src[k])}</span>`).join(' ')}</td></tr>`).join('');
   const files=(m.files||[]).map(f=>`<tr><td class="l">${esc(f.name)}</td><td class="l">${esc(f.company)}</td><td class="l">${(f.months||[]).map(monLabel).join(', ')}</td><td>${fmtCount(f.rows)}</td><td class="l">${esc(f.note||'')}</td></tr>`).join('')||'<tr><td class="l" colspan="5">No file in the Projected cost folder yet.</td></tr>';
-  $('srcBody').innerHTML=`<div class="panel-sub">Last refresh: <b>${m.refreshedAt?new Date(m.refreshedAt).toLocaleString('en-IN'):'—'}</b>${m.running?' · <span class="num-adv">refresh still running</span>':''} · Engine months: <b>${(e.months||[]).length?monLabel(e.months[0])+' → '+monLabel(e.months[e.months.length-1]):'not connected'}</b> · Archive files: <b>${esc((m.archive||[]).join(', ')||'none')}</b></div>
+  $('srcBody').innerHTML=`<div class="panel-sub" style="margin-bottom:8px">Locked history: <b>${monLabel(S.meta.historyFrom||'2025-04')} → ${m.lockedTo?monLabel(m.lockedTo):'—'}</b> · live from GR P&amp;L master: <b>${m.lockedTo?monLabel(nextMonth(m.lockedTo)):'—'} onward</b> <button class="btn btn-sm" id="btnRebuildHist" style="margin-left:10px">↻ Rebuild history</button> <span style="color:var(--muted)">(reads all months again, takes 15–30 min in the background)</span></div><div class="panel-sub">Last refresh: <b>${m.refreshedAt?new Date(m.refreshedAt).toLocaleString('en-IN'):'—'}</b>${m.running?' · <span class="num-adv">refresh still running</span>':''} · Engine months: <b>${(e.months||[]).length?monLabel(e.months[0])+' → '+monLabel(e.months[e.months.length-1]):'not connected'}</b> · Archive files: <b>${esc((m.archive||[]).join(', ')||'none')}</b></div>
    <h2 style="margin-top:12px">Files in the Projected cost folder</h2><div class="table-scroll" style="max-height:300px"><table class="datatable"><thead><tr><th class="l">File</th><th class="l">Company</th><th class="l">Months</th><th>GRs</th><th class="l">Note</th></tr></thead><tbody>${files}</tbody></table></div>
    <h2 style="margin-top:12px">Months available</h2><div class="table-scroll" style="max-height:420px"><table class="datatable"><thead><tr><th class="l">Month</th><th>GRs</th><th class="l">Source</th></tr></thead><tbody>${months}</tbody></table></div>
    <h2 style="margin-top:12px">Refresh log</h2><pre style="font-size:11px;white-space:pre-wrap;color:var(--muted)">${esc((m.log||[]).join('\n'))}</pre>`;
@@ -839,19 +922,27 @@ function doExport(which,fmt){
 
 /* ---------- render / events ---------- */
 /* ---------- 5 · Metrics Definition settings ---------- */
-function cfgShow(){ $('cfgMs').checked=MCFG.useMs; $('cfgDest').checked=MCFG.useDest; $('cfgDoor').value=MCFG.door; $('cfgPick').value=MCFG.pick; $('cfgThin').value=MCFG.thin; $('cfgHigh').value=MCFG.high;
+function cfgShow(){ $('cfgMs').checked=MCFG.useMs; $('cfgDest').checked=MCFG.useDest; $('cfgDoor').value=MCFG.door; $('cfgPick').value=MCFG.pick; $('cfgThin').value=MCFG.thin; $('cfgHigh').value=MCFG.high; $('cfgMinGr').value=MCFG.minGr;
   document.querySelectorAll('.cfgDoorTxt').forEach(e=>e.textContent='₹'+MCFG.door); document.querySelectorAll('.cfgPickTxt').forEach(e=>e.textContent='₹'+MCFG.pick);
   const d=JSON.stringify(MCFG)===JSON.stringify(Object.assign({},MCFG,MCFG_DEF)); $('cfgNote').textContent=d?'Default settings':'Changed from default (door/pickup default ₹1/kg)'; }
 async function cfgApply(next){ MCFG=next; try{ localStorage.setItem(MCFG_KEY,JSON.stringify(MCFG)); }catch(e){} cfgShow(); if(S.calc) await recalc(); }
 function cfgRead(){ const n=(id,d)=>{ const v=parseFloat($(id).value); return isFinite(v)&&v>=0?v:d; };
-  return {useMs:$('cfgMs').checked,useDest:$('cfgDest').checked,door:n('cfgDoor',1),pick:n('cfgPick',1),thin:Math.max(1,Math.round(n('cfgThin',3))),high:Math.max(1,n('cfgHigh',3))}; }
+  return {useMs:$('cfgMs').checked,useDest:$('cfgDest').checked,door:n('cfgDoor',1),pick:n('cfgPick',1),thin:Math.max(1,Math.round(n('cfgThin',3))),high:Math.max(1,n('cfgHigh',3)),minGr:Math.max(1,Math.round(n('cfgMinGr',2)))}; }
 document.addEventListener('DOMContentLoaded',()=>{ cfgShow(); $('cfgApply').onclick=()=>cfgApply(cfgRead()); $('cfgReset').onclick=()=>cfgApply(Object.assign({},MCFG_DEF)); });
 function refresh(){
   renderTop();
   if (S.page==='src') renderSrc();
   if (S.page==='zone') renderZone(); else if (S.page==='circle') renderCircle(); else if (S.page==='gr') renderGr(); else if (S.page==='bench') renderBench();
   const c=S.calc, nh=c.cur.filter(g=>!g.b).length, fl=c.cur.filter(g=>g.flag).length;
-  $('dataQualityBar').innerHTML=`<span class="dq-chip">Analysis <b>${monLabel(c.M)}</b></span><span class="dq-chip">Benchmark <b>${monLabel(c.from)} → ${monLabel(c.to)}</b></span>
+  /* data period of the analysis month: first and last GR date loaded */
+  let d0='', d1=''; for (const g of c.cur){ const d=g.r.dt; if(!d0||d<d0)d0=d; if(!d1||d>d1)d1=d; }
+  const mEnd=new Date(+c.M.slice(0,4), +c.M.slice(5,7), 0).getDate(), lastDay=d1?+d1.slice(8,10):0, partial=d1&&lastDay<mEnd;
+  const fd=iso=>{ const dd=new Date(iso+'T00:00:00'); return dd.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).replace(/ /g,'-'); };
+  const refAt=S.meta&&S.meta.refreshedAt?new Date(S.meta.refreshedAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  $('hsPeriod').innerHTML=d1?`${fd(d0)} → ${fd(d1)}${partial?` <span class="hs-warn">· ${lastDay} of ${mEnd} days</span>`:' · full month'}`:'—';
+  const periodChip=d1?`<span class="dq-chip ${partial?'warn':''}">Data period <b>${fd(d0)} → ${fd(d1)}</b>${partial?' · month not complete ('+lastDay+' of '+mEnd+' days)':' · full month'}</span>`:'';
+  const refChip=refAt?`<span class="dq-chip">Last refresh <b>${refAt}</b></span>`:'';
+  $('dataQualityBar').innerHTML=`<span class="dq-chip">Analysis <b>${monLabel(c.M)}</b></span>${periodChip}${refChip}<span class="dq-chip">Benchmark <b>${monLabel(c.from)} → ${monLabel(c.to)}</b></span>
    <span class="dq-chip">GRs this month <b>${fmtCount(c.cur.length)}</b></span><span class="dq-chip ${nh?'warn':''}">No cost history <b>${fmtCount(nh)}</b></span><span class="dq-chip ${fl?'warn':''}">GRs on flagged pairs <b>${fmtCount(fl)}</b></span>
    ${c.from<S.months[0]?`<span class="dq-chip warn">History in data starts ${monLabel(S.months[0])}, not ${monLabel(c.from)} — add older files for a longer benchmark</span>`:''}
    ${(S.notes||[]).map(n=>`<span class="dq-chip">${esc(n)}</span>`).join('')}`;
@@ -866,7 +957,7 @@ function start(){
   if (VIA_LINK){
     ms=S.meta.months.map(x=>x.m); total=S.meta.months.reduce((t,x)=>t+x.rows,0);
     minD=ms[0]+'-01'; maxD=ms[ms.length-1]+'-01';
-    $('hsSrc').textContent='Engine + Drive folder';
+    $('hsSrc').textContent='GR P&L master';
   } else {
     ms=[...new Set(S.rows.map(r=>r.m))].sort(); total=S.rows.length; minD='9999'; maxD='';
     for (const r of S.rows){ if(r.dt<minD)minD=r.dt; if(r.dt>maxD)maxD=r.dt; }
@@ -884,7 +975,7 @@ function start(){
   if (!$('fMonth').value) $('fMonth').innerHTML=ms.slice().reverse().map(m=>`<option value="${m}">${monLabel(m)}</option>`).join('');
   const fromOpts=['2025-04',...ms].filter((v,i,a)=>a.indexOf(v)===i).sort();
   $('fBenchFrom').innerHTML=fromOpts.map(m=>`<option value="${m}" ${m==='2025-04'?'selected':''}>${monLabel(m)}</option>`).join('');
-  renderLvlPicker(); recalc();
+  recalc();
 }
 async function serverStart(){
   ['btnUpload','btnLive','btnClear'].forEach(i=>$(i).classList.add('hide')); $('btnRefresh').classList.remove('hide');
@@ -910,19 +1001,8 @@ function bind(){
   $('btnReset').onclick=()=>{ Object.values(S.filters).forEach(s=>s.clear()); ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).value=''); S.grScope=null; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); };
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.page));
   $('ltSwitch').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; S.co=b.dataset.co; $('ltSwitch').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); S.expanded.clear(); S.grPage=0; refresh(); };
-  $('lvlPicker').onclick=e=>{ const l=e.target.closest('[data-lv]'); if(!l) return; const k=l.dataset.lv;
-    if (S.levels.includes(k)){ if(S.levels.length>1) S.levels=S.levels.filter(x=>x!==k); } else S.levels=LEVELS.map(x=>x.k).filter(x=>x===k||S.levels.includes(x));
-    S.expanded.clear(); renderLvlPicker(); renderZone(); };
-  $('zoneTable').onclick=e=>{
-    const b=e.target.closest('.hier-toggle'); if(b){ const p=b.dataset.p; S.expanded.has(p)?[...S.expanded].filter(x=>x===p||x.startsWith(p+'¦')).forEach(x=>S.expanded.delete(x)):S.expanded.add(p); renderZone(); return; }
-    const m=e.target.closest('[data-scope]'); if(m){ const parts=m.dataset.scope.split('¦').slice(1); S.grScope=parts.map((v,i)=>[S.levels[i],v]); showPage('gr'); }
-  };
-  $('btnExpand').onclick=()=>{ /* open one more level everywhere */
-    const list=filtered(), lv=S.levels; let depth=0; while(depth<lv.length){ const anyClosed=[...pathsAt(list,depth)].some(p=>!S.expanded.has(p)); if(anyClosed) break; depth++; }
-    if (depth<lv.length) pathsAt(list,depth).forEach(p=>S.expanded.add(p)); renderZone(); };
-  $('btnCollapse').onclick=()=>{ S.expanded.clear(); renderZone(); };
-  $('circleTable').onclick=e=>{ const h=e.target.closest('th'); if(h){ const k=h.dataset.k; S.circleSort={k,d:S.circleSort.k===k?-S.circleSort.d:-1}; renderCircle(); return; }
-    const r=e.target.closest('tr[data-circle]'); if(r){ S.grScope=[['circle',r.dataset.circle]]; showPage('gr'); } };
+  ['zone','circle'].forEach(t=>{ $(t==='zone'?'zoneTable':'circleTable').onclick=e=>htClick(t,e);
+    document.querySelectorAll(`[data-htx="${t}"]`).forEach(b=>b.onclick=()=>{ if(b.dataset.act==='expand') htExpandNext(t); else { HT[t].exp.clear(); renderHt(t); } }); });
   $('grTable').onclick=e=>{ const h=e.target.closest('th'); if(h){ const k=h.dataset.k; S.grSort={k,d:S.grSort.k===k?-S.grSort.d:-1}; renderGr(); } };
   $('benchTable').onclick=e=>{ const h=e.target.closest('th'); if(h){ const k=h.dataset.k; S.benchSort={k,d:S.benchSort.k===k?-S.benchSort.d:-1}; renderBench(); } };
   $('grPager').onclick=e=>{ const b=e.target.closest('[data-gp]'); if(b){ S.grPage+=+b.dataset.gp; renderGr(); } };
@@ -932,7 +1012,6 @@ function bind(){
   $('benchSearch').oninput=()=>{ clearTimeout(t2); t2=setTimeout(()=>{S.benchPage=0;renderBench();},250); };
   document.querySelectorAll('[data-export]').forEach(b=>b.onclick=()=>doExport(b.dataset.export,b.dataset.fmt));
 }
-function pathsAt(list,depth){ const out=new Set(); for(const g of list){ let p=''; for(let i=0;i<=depth;i++) p+='¦'+g.r[S.levels[i]]; out.add(p); } return out; }
 function showPage(p){ S.page=p; document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.page===p)); document.querySelectorAll('.page').forEach(s=>s.classList.toggle('active',s.id==='page-'+p)); refresh(); }
 
 bind(); buildMs();
