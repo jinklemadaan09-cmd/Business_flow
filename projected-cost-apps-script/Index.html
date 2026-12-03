@@ -89,6 +89,8 @@ button,select,input{font-family:inherit;font-size:12.5px;}
 .ms-item{display:flex;align-items:center;gap:6px;padding:3px 2px;font-size:12px;cursor:pointer;}
 .ms-actions{display:flex;justify-content:space-between;padding:6px 7px;border-top:1px solid var(--border);font-size:11px;}
 .ms-actions a{color:var(--blue);cursor:pointer;}
+.ms-x{display:none;color:#b91c1c;font-weight:700;margin-right:6px;padding:0 3px;border-radius:3px}
+.ms-x:hover{background:#fee2e2}
 #dataQualityBar{background:var(--blue-lighter);border-bottom:1px solid var(--border);padding:6px 16px;font-size:11px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
 #dataQualityBar b{color:var(--navy);}
 .dq-chip{padding:2px 8px;border-radius:10px;background:#fff;border:1px solid var(--border);}
@@ -230,6 +232,8 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
   <div class="f-group"><label>Pickup</label><select id="fPick"><option value="">All</option><option value="Y">Pickup (expense ≠ 0)</option><option value="N">No pickup</option></select></div>
   <div class="f-group"><label>Cost History</label><select id="fHist"><option value="">All</option><option value="Y">With history</option><option value="DP">Matched: Branch + Delivery Point</option><option value="MS">Matched: Branch + Merge Station</option><option value="DEST">Matched: Branch + Destination</option><option value="PX">Projected = Actual (rule)</option><option value="N">No Cost History</option></select></div>
   <div class="f-group"><label>Benchmark Flag</label><select id="fFlag"><option value="">All</option><option value="Y">Flagged pairs</option><option value="N">Not flagged</option></select></div>
+  <div class="f-group"><label>GR Date</label><div class="ms-wrap" data-ms="dt"></div></div>
+  <div class="f-group"><label>GR No</label><input id="fGr" class="search" placeholder="Search GR No (comma for many)" style="width:200px"></div>
   <button class="btn btn-sm" id="btnReset">Reset filters</button>
 </div>
 <div id="dataQualityBar" class="hide"></div>
@@ -343,9 +347,14 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
           <div class="mrow"><b>Projected = Actual</b>
             <label><input type="checkbox" id="cfgNhOn"> No route history → Projected Cost = Actual Cost</label>
             <label><input type="checkbox" id="cfgCapOn"> Benchmark CPK above ₹<input type="number" step="1" min="1" id="cfgCapCpk">/kg and AWeight above <input type="number" step="1" min="0" id="cfgCapAw"> kg → Projected Cost = Actual Cost</label></div>
+          <div class="mrow"><b>Rate by GR type</b>
+            <label><input type="checkbox" id="cfgSegOn"> DOOR GR → route average of door GRs · pickup GR → of pickup GRs · both → of door + pickup GRs · neither → of plain GRs</label>
+            <label><input type="checkbox" id="cfgSegAdd"> also add the ₹/kg add-ons below on top of a same-type average</label></div>
           <div class="mrow"><b>Add-ons</b>
             <label>Door delivery ₹/kg <input type="number" step="0.1" min="0" id="cfgDoor"></label>
             <label>Pickup charge ₹/kg <input type="number" step="0.1" min="0" id="cfgPick"></label></div>
+          <div class="mrow" style="align-items:flex-start"><b>Default measures</b>
+            <div id="cfgMeas" style="display:flex;flex-wrap:wrap;gap:4px 14px;max-width:1150px"></div></div>
           <div class="mrow"><b>Flags</b>
             <label>Thin history: fewer than <input type="number" step="1" min="1" id="cfgThin"> GRs</label>
             <label>High CPK: above <input type="number" step="0.5" min="1" id="cfgHigh"> × overall CPK</label></div>
@@ -354,7 +363,7 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
         <div class="logic">
           <div class="lg"><span class="n">1</span><b>Benchmark CPK</b><br>All GRs from <b>Benchmark From</b> (default Apr-2025) to the month before the Analysis Month, Parivahan LTL, only <b>plain GRs</b> (not DOOR delivery, Pickup Charge = 0):<br>Σ Total Expense ÷ Σ Actual Weight.<br><span style="color:var(--muted)">A route with no plain GR uses all its GRs less the door / pickup add-on (flag "No plain GRs").<br>Outliers are left out: Total Expense 0, AWeight under 10 kg, or cost per kg below ⅓ or above 3× the route's median of that month.</span></div>
           <div class="lg"><span class="n">2</span><b>Which history is used</b> (each GR of the month)<br>1 · Origin Branch + Delivery Point.<br>2 · If none: Origin Branch + Merge Station.<br>3 · If none: Origin Branch + Destination.<br>If the route found has only 1 history GR (minimum set above, default 2): Projected Cost = Actual Cost.<br><span style="color:var(--muted)">A GR whose file has no Merge Station takes its Delivery Point's usual Merge Station. GR Drill shows "Cost matched on".</span></div>
-          <div class="lg"><span class="n">3</span><b>Projected Cost</b><br>Benchmark CPK × Actual Weight<br>+ <span class="cfgDoorTxt">₹1</span> × Actual Weight if Delivery Type = DOOR<br>+ <span class="cfgPickTxt">₹1</span> × Actual Weight if Pickup Charge ≠ 0</div>
+          <div class="lg"><span class="n">3</span><b>Projected Cost</b> (rate by GR type, switch above)<br>DOOR GR: route average CPK of its door GRs · pickup GR: of its pickup GRs · door + pickup: of those GRs · neither: of plain GRs.<br>No GR of that type on the route: plain average + the add-ons below. With the switch off:<br>Benchmark CPK (plain) × Actual Weight<br>+ <span class="cfgDoorTxt">₹1</span> × Actual Weight if Delivery Type = DOOR<br>+ <span class="cfgPickTxt">₹1</span> × Actual Weight if Pickup Charge ≠ 0</div>
           <div class="lg"><span class="n">4</span><b>Projected = Actual</b> (each can be switched off above)<br>• No route history at any level → Projected Cost = Actual Cost; the GR stays in all totals.<br>• Route with only 1 history GR → Projected Cost = Actual Cost.<br>• Benchmark CPK above ₹50/kg and AWeight above 30 kg → Projected Cost = Actual Cost.<br>Remarks column in GR Drill says which rule. With the rules off, a no-history GR shows <span class="pill nh">No Cost History Available</span> and is kept out of the totals.</div>
           <div class="lg"><span class="n">5</span><b>Compare</b><br>Actual Cost = ERP Total Expense.<br>Variance = Actual − Projected. <span class="num-fav">Green</span> = actual below projection, <span class="num-adv">red</span> = above.</div>
           <div class="lg"><span class="n">6</span><b>GP</b><br>Projected GP = Total Revenue (Total Freight) − Projected Cost.<br>Actual GP = Total Revenue − Actual Cost.<br>GP% = GP ÷ Revenue.</div>
@@ -376,11 +385,11 @@ td.hier,th.hier{text-align:left;white-space:nowrap}
 const DB_NAME='projcost_v1', STORE='kv', SNAP_KEY='rows', CFG_KEY='projcost_live_cfg';
 const LACS=1e5;
 /* Metrics Definition settings (saved in this browser) */
-const MCFG_KEY='pc_metrics_cfg', MCFG_DEF={useMs:true,useDest:true,door:1,pick:1,thin:3,high:3,minGr:2,minOn:true,nhOn:true,capOn:true,capCpk:50,capAw:30};
+const MCFG_KEY='pc_metrics_cfg', MCFG_DEF={useMs:true,useDest:true,door:1,pick:1,thin:3,high:3,minGr:2,minOn:true,nhOn:true,capOn:true,capCpk:50,capAw:30,segOn:true,segAdd:false,defMeas:null};   // defMeas null = all measures
 let MCFG=Object.assign({},MCFG_DEF); try{ Object.assign(MCFG,JSON.parse(localStorage.getItem(MCFG_KEY)||'{}')); }catch(e){}
 const LVL_NAME={DP:'Branch + Delivery Point',MS:'Branch + Merge Station',DEST:'Branch + Destination'};
 const $=id=>document.getElementById(id);
-const S={ rows:[], src:'', range:'', lt:'LTL', co:'PARIVAHAN', page:'zone', months:[], filters:{company:new Set(),zone:new Set(),circle:new Set(),branch:new Set(),dest:new Set(),dp:new Set()},
+const S={ rows:[], src:'', range:'', lt:'LTL', co:'PARIVAHAN', page:'zone', months:[], filters:{dt:new Set(),company:new Set(),zone:new Set(),circle:new Set(),branch:new Set(),dest:new Set(),dp:new Set()},
   levels:['zone','circle','branch','dp'], expanded:new Set(), grPage:0, grSort:{k:'proj',d:-1}, grScope:null, benchPage:0, benchSort:{k:'n',d:-1}, circleSort:{k:'rev',d:-1}, calc:null };
 const LEVELS=[{k:'company',n:'Company'},{k:'zone',n:'Zone'},{k:'circle',n:'Circle'},{k:'branch',n:'Origin Branch'},{k:'dest',n:'Destination'},{k:'dp',n:'Delivery Point'}];
 
@@ -555,9 +564,10 @@ async function compute(){
   const build=(list,lvl,tot)=>{ const map=new Map();
     for (const a of list){
       const k=bkey(a[0],a[1],a[2],a[3]); let b=map.get(k);
-      if(!b){ b={lvl,lt:a[0],company:byCo?a[1]:'',companies:new Set(),branch:a[2],dp:a[3],zone:a[4],circle:a[5],ae:0,aw:0,an:0,e:0,w:0,n:0,dw:0,pw:0,cur:0}; map.set(k,b); }
+      if(!b){ b={lvl,lt:a[0],company:byCo?a[1]:'',companies:new Set(),branch:a[2],dp:a[3],zone:a[4],circle:a[5],ae:0,aw:0,an:0,e:0,w:0,n:0,dw:0,pw:0,cur:0,sg:{door:{e:0,w:0,n:0},pick:{e:0,w:0,n:0},both:{e:0,w:0,n:0}}}; map.set(k,b); }
       const plain=a.length>9;   // old cache rows: no plain-GR sums
       b.companies.add(a[1]); b.ae+=a[6]; b.aw+=a[7]; b.an+=a[8];
+      if (a.length>22){ [['door',14],['pick',17],['both',20]].forEach(([t,i])=>{ b.sg[t].e+=a[i]; b.sg[t].w+=a[i+1]; b.sg[t].n+=a[i+2]; }); }
       b.e+=plain?a[9]:a[6]; b.w+=plain?a[10]:a[7]; b.n+=plain?a[11]:a[8]; b.dw+=plain?a[12]:0; b.pw+=plain?a[13]:0;
       if(tot){ ltTot[a[0]].e+=plain?a[9]:a[6]; ltTot[a[0]].w+=plain?a[10]:a[7]; }
     }
@@ -585,7 +595,13 @@ async function compute(){
     const thin=first&&MCFG.minOn&&first.an<MCFG.minGr?first:null, b=thin?null:first;
     const door=r.dtype==='DOOR', pick=hasPickup(r);
     const g={r, door, pick, b, thin, lvl:b?b.lvl:'', ms, msFromDp};
-    if (g.b){ b.cur++; g.cpk=b.cpk; g.base=b.cpk*r.aw; g.dd=door?r.aw*MCFG.door:0; g.pk=pick?r.aw*MCFG.pick:0; g.proj=g.base+g.dd+g.pk; g.flag=b.flags.join(' · ');
+    if (g.b){ b.cur++;
+      /* rate by GR type: DOOR → route average of door GRs, pickup → of pickup GRs, both → of door+pickup GRs, neither → of plain GRs.
+         If the route has no GR of that type: plain average + ₹1/kg door / pickup add-on. */
+      const typ=door&&pick?'both':door?'door':pick?'pick':'plain', sg=typ==='plain'?null:b.sg[typ];
+      if (MCFG.segOn && sg && sg.w>0){ g.cpk=sg.e/sg.w; g.basis=({door:'Door GRs avg',pick:'Pickup GRs avg',both:'Door + Pickup GRs avg'})[typ]+' ('+sg.n+')'; g.addOn=MCFG.segAdd; }
+      else { g.cpk=b.cpk; g.basis=typ==='plain'?'Plain GRs avg ('+b.n+')':'Plain avg + ₹1 add-on (no '+({door:'door',pick:'pickup',both:'door + pickup'})[typ]+' GRs in history)'; g.addOn=typ!=='plain'||!MCFG.segOn; }
+      g.base=g.cpk*r.aw; g.dd=door&&g.addOn?r.aw*MCFG.door:0; g.pk=pick&&g.addOn?r.aw*MCFG.pick:0; g.proj=g.base+g.dd+g.pk; g.flag=b.flags.join(' · ');
       if (MCFG.capOn && g.cpk>MCFG.capCpk && r.aw>MCFG.capAw){ g.px='CAP'; g.proj=r.exp; g.remark='Benchmark CPK ₹'+g.cpk.toFixed(2)+'/kg above ₹'+MCFG.capCpk+'/kg with AWeight above '+MCFG.capAw+' kg: Projected Cost = Actual Cost'; } }
     else if (thin){ g.px='ONE'; g.proj=r.exp; g.remark='Only '+thin.an+' history GR on '+LVL_NAME[thin.lvl]+' ('+thin.dp+'): Projected Cost = Actual Cost'; }
     else if (MCFG.nhOn){ g.px='NH'; g.proj=r.exp; g.remark='No route history available: Projected Cost = Actual Cost'; }
@@ -600,6 +616,8 @@ function inFilter(g, skipLt){
   if (!skipLt && S.lt!=='ALL' && r.lt!==S.lt) return false;
   if (S.co!=='ALL' && r.company!==S.co) return false;   // page: Parivahan / Express / Combined
   if (f.company.size&&!f.company.has(r.company)) return false;
+  if (f.dt.size&&!f.dt.has(r.dt)) return false;
+  if (S.grQ&&S.grQ.length&&!S.grQ.some(q=>String(r.gr).includes(q))) return false;
   if (f.zone.size&&!f.zone.has(r.zone)) return false;
   if (f.circle.size&&!f.circle.has(r.circle)) return false;
   if (f.branch.size&&!f.branch.has(r.branch)) return false;
@@ -683,8 +701,9 @@ const HIER=[['zone','Zone'],['circle','Circle'],['branch','Origin Branch'],['ms'
 const hName=k=>(HIER.find(h=>h[0]===k)||[k,k])[1];
 const hv=(g,k)=>k==='ms'?(g.ms||'UNSPECIFIED'):k==='lvl'?(g.b?LVL_NAME[g.lvl]:'No cost history'):String(g.r[k]==null||g.r[k]===''?'UNSPECIFIED':g.r[k]);
 const HT_KEY='pc_ht_cfg';
-const HT={ zone:{drill:['zone','circle','branch','dp','gr'],sel:[],meas:MEAS.map(m=>m.k),exp:new Set(),sort:{k:'revAll',d:-1}},
-           circle:{drill:['circle','branch','dp','gr'],sel:[],meas:MEAS.map(m=>m.k),exp:new Set(),sort:{k:'revAll',d:-1}} };
+const DEF_MEAS=()=>(Array.isArray(MCFG.defMeas)&&MCFG.defMeas.length?MCFG.defMeas:MEAS.map(m=>m.k)).filter(k=>MEAS.some(m=>m.k===k));
+const HT={ zone:{drill:['zone','circle','branch','dp','gr'],sel:[],meas:DEF_MEAS(),exp:new Set(),sort:{k:'revAll',d:-1}},
+           circle:{drill:['circle','branch','dp','gr'],sel:[],meas:DEF_MEAS(),exp:new Set(),sort:{k:'revAll',d:-1}} };
 try{ const c=JSON.parse(localStorage.getItem(HT_KEY)||'{}'); for(const t in HT) if(c[t]){ if(Array.isArray(c[t].sel)) HT[t].sel=c[t].sel.filter(k=>HIER.some(h=>h[0]===k)); if(Array.isArray(c[t].meas)&&c[t].meas.length) HT[t].meas=c[t].meas.filter(k=>MEAS.some(m=>m.k===k)); } }catch(e){}
 function htSave(){ try{ const o={}; for(const t in HT) o[t]={sel:HT[t].sel,meas:HT[t].meas}; localStorage.setItem(HT_KEY,JSON.stringify(o)); }catch(e){} }
 const htMeas=t=>MEAS.filter(m=>HT[t].meas.includes(m.k));
@@ -792,6 +811,7 @@ const GRC=[
   {k:'ms',h:'Merge Station',l:1,v:g=>g.ms,f:g=>esc(g.ms||'—')+(g.msFromDp?' <span style="color:var(--muted)">(from DP)</span>':'')},
   {k:'aw',h:'AWeight',u:'kg',v:g=>g.r.aw,f:g=>fmtCount(g.r.aw)},
   {k:'lvl',h:'Cost matched on',l:1,v:g=>g.lvl,f:g=>g.b?`<span class="pill ${g.lvl==='DP'?'gd':'door'}">${LVL_NAME[g.lvl]}</span>`:'—',x:g=>g.b?LVL_NAME[g.lvl]:''},
+  {k:'basis',h:'Rate basis',l:1,v:g=>g.b?g.basis:'',f:g=>esc(g.b?g.basis:'')},
   {k:'cpk',h:'Bench CPK',u:'₹/kg',c:1,v:g=>g.b?g.cpk:-1,f:g=>g.b?(g.px?`<s style="color:var(--muted)">${g.cpk.toFixed(2)}</s>`:g.cpk.toFixed(2)):'—',x:g=>g.b?+g.cpk.toFixed(4):''},
   {k:'base',h:'CPK × AWt',u:'₹',c:1,v:g=>g.b&&!g.px?g.base:-1,f:g=>g.b&&!g.px?fmtRupee(g.base):'—',x:g=>g.b&&!g.px?Math.round(g.base):''},
   {k:'dd',h:'+ Door charge',u:'₹',c:1,v:g=>g.b&&!g.px?g.dd:-1,f:g=>g.b&&!g.px?fmtRupee(g.dd):'—',x:g=>g.b&&!g.px?Math.round(g.dd):''},
@@ -831,8 +851,8 @@ const BC=[
   {k:'lt',h:'Load',v:b=>b.lt,f:b=>`<span class="pill ${b.lt.toLowerCase()}">${b.lt}</span>`},{k:'co',h:'Company',l:1,v:b=>b.co},{k:'zone',h:'Zone',l:1,v:b=>b.zone},{k:'circle',h:'Circle',l:1,v:b=>b.circle},
   {k:'branch',h:'Origin Branch',l:1,v:b=>b.branch},{k:'dp',h:'Delivery Point',l:1,v:b=>b.dp},
   {k:'n',h:'History GRs',v:b=>b.n,f:b=>fmtCount(b.n)},{k:'w',h:'Σ AWeight',u:'kg',v:b=>b.w,f:b=>fmtCount(b.w)},
-  {k:'e',h:'Σ Total Expense',u:'₹',v:b=>b.e,f:b=>fmtRupee(b.e)},{k:'cpk',h:'Benchmark CPK',u:'₹/kg',c:1,v:b=>b.cpk==null?-1:b.cpk,f:b=>b.cpk==null?'—':`<b>${b.cpk.toFixed(2)}</b>`},
-  {k:'cur',h:'GRs this month',v:b=>b.cur,f:b=>fmtCount(b.cur)},{k:'flags',h:'Flag',l:1,v:b=>b.flags.join(' · '),f:b=>b.flags.map(x=>`<span class="pill flag">${x}</span>`).join(' ')}
+  {k:'e',h:'Σ Total Expense',u:'₹',v:b=>b.e,f:b=>fmtRupee(b.e)},{k:'cpk',h:'Plain CPK',u:'₹/kg',c:1,v:b=>b.cpk==null?-1:b.cpk,f:b=>b.cpk==null?'—':`<b>${b.cpk.toFixed(2)}</b>`},
+  {k:'cd',h:'Door CPK',u:'₹/kg',v:b=>b.sg.door.w?b.sg.door.e/b.sg.door.w:-1,f:b=>b.sg.door.w?(b.sg.door.e/b.sg.door.w).toFixed(2)+' <span style="color:var(--muted)">('+b.sg.door.n+')</span>':'—',x:b=>b.sg.door.w?+(b.sg.door.e/b.sg.door.w).toFixed(4):''},{k:'cp',h:'Pickup CPK',u:'₹/kg',v:b=>b.sg.pick.w?b.sg.pick.e/b.sg.pick.w:-1,f:b=>b.sg.pick.w?(b.sg.pick.e/b.sg.pick.w).toFixed(2)+' <span style="color:var(--muted)">('+b.sg.pick.n+')</span>':'—',x:b=>b.sg.pick.w?+(b.sg.pick.e/b.sg.pick.w).toFixed(4):''},{k:'cb',h:'Door+Pickup CPK',u:'₹/kg',v:b=>b.sg.both.w?b.sg.both.e/b.sg.both.w:-1,f:b=>b.sg.both.w?(b.sg.both.e/b.sg.both.w).toFixed(2)+' <span style="color:var(--muted)">('+b.sg.both.n+')</span>':'—',x:b=>b.sg.both.w?+(b.sg.both.e/b.sg.both.w).toFixed(4):''},{k:'cur',h:'GRs this month',v:b=>b.cur,f:b=>fmtCount(b.cur)},{k:'flags',h:'Flag',l:1,v:b=>b.flags.join(' · '),f:b=>b.flags.map(x=>`<span class="pill flag">${x}</span>`).join(' ')}
 ];
 function renderBench(){
   const f=S.filters, q=$('benchSearch').value.trim().toUpperCase(), fl=$('fFlag').value;
@@ -898,30 +918,32 @@ function renderSrc(){
 function buildMs(){
   document.querySelectorAll('[data-ms]').forEach(w=>{
     const k=w.dataset.ms;
-    w.innerHTML=`<button class="ms-btn"><span>All</span><span>▾</span></button><div class="ms-panel"><input class="ms-search" placeholder="Search…"><div class="ms-list"></div><div class="ms-actions"><a data-a="clear">Clear</a><a data-a="close">Done</a></div></div>`;
+    w.innerHTML=`<button class="ms-btn"><span>All</span><span><span class="ms-x" title="Clear this filter">✕</span>▾</span></button><div class="ms-panel"><input class="ms-search" placeholder="Search…"><div class="ms-list"></div><div class="ms-actions"><a data-a="all">Select all</a><a data-a="clear">Clear all</a><a data-a="close">Done</a></div></div>`;
     const btn=w.querySelector('.ms-btn'), panel=w.querySelector('.ms-panel'), listEl=w.querySelector('.ms-list'), search=w.querySelector('.ms-search');
     const fill=()=>{
       const others=S.calc.cur.filter(g=>{ const save=S.filters[k]; S.filters[k]=new Set(); const ok=inFilter(g); S.filters[k]=save; return ok; });
-      const vals=[...new Set(others.map(g=>g.r[k]))].sort(); const q=search.value.trim().toUpperCase();
-      listEl.innerHTML=vals.filter(v=>!q||v.toUpperCase().includes(q)).slice(0,400).map(v=>`<label class="ms-item"><input type="checkbox" value="${esc(v)}" ${S.filters[k].has(v)?'checked':''}>${esc(v)}</label>`).join('')||'<div class="muted" style="padding:6px">No values</div>';
+      const vals=[...new Set(others.map(g=>g.r[k]))].sort(); const q=search.value.trim().toUpperCase(); const lab=v=>k==='dt'?fmtDate(v):v;
+      listEl.innerHTML=vals.filter(v=>!q||lab(v).toUpperCase().includes(q)).slice(0,400).map(v=>`<label class="ms-item"><input type="checkbox" value="${esc(v)}" ${S.filters[k].has(v)?'checked':''}>${esc(k==='dt'?fmtDate(v)+' · '+new Date(v+'T00:00:00').toLocaleDateString('en-GB',{weekday:'short'}):v)}</label>`).join('')||'<div class="muted" style="padding:6px">No values</div>';
     };
     btn.onclick=e=>{ e.stopPropagation(); document.querySelectorAll('.ms-panel.open').forEach(p=>{ if(p!==panel)p.classList.remove('open'); }); panel.classList.toggle('open'); if(panel.classList.contains('open')){ search.value=''; fill(); search.focus(); } };
     panel.onclick=e=>e.stopPropagation();
     search.oninput=fill;
     listEl.onchange=e=>{ const v=e.target.value; if(e.target.checked) S.filters[k].add(v); else S.filters[k].delete(v); msLabel(w,k); refresh(); };
     panel.querySelector('[data-a=clear]').onclick=()=>{ S.filters[k].clear(); msLabel(w,k); fill(); refresh(); };
+    panel.querySelector('[data-a=all]').onclick=()=>{ listEl.querySelectorAll('input').forEach(cb=>S.filters[k].add(cb.value)); msLabel(w,k); fill(); refresh(); };
+    btn.querySelector('.ms-x').onclick=e=>{ e.stopPropagation(); S.filters[k].clear(); msLabel(w,k); panel.classList.remove('open'); refresh(); };
     panel.querySelector('[data-a=close]').onclick=()=>panel.classList.remove('open');
   });
   document.addEventListener('click',()=>document.querySelectorAll('.ms-panel.open').forEach(p=>p.classList.remove('open')));
 }
-function msLabel(w,k){ const s=S.filters[k], b=w.querySelector('.ms-btn'); b.classList.toggle('active-filter',s.size>0); b.firstChild.textContent=s.size?(s.size===1?[...s][0]:s.size+' selected'):'All'; }
+function msLabel(w,k){ const s=S.filters[k], b=w.querySelector('.ms-btn'); b.classList.toggle('active-filter',s.size>0); const x=b.querySelector('.ms-x'); if(x) x.style.display=s.size?'inline':'none'; b.firstChild.textContent=s.size?(s.size===1?(k==='dt'?fmtDate([...s][0]):[...s][0]):s.size+' selected'):'All'; }
 
 /* ---------- export ---------- */
 function exportData(which){
   if (which==='zone') return S.zoneExport;
   if (which==='circle') return S.circleExport;
   if (which==='gr') return {head:GRC.map(c=>c.h+(c.u?' ('+c.u+')':'')),rows:S.grExportList.map(g=>GRC.map(c=>c.x?c.x(g):c.v(g)))};
-  if (which==='bench') return {head:BC.map(c=>c.h+(c.u?' ('+c.u+')':'')),rows:S.benchExportList.map(b=>BC.map(c=>c.k==='cpk'?(b.cpk==null?'':+b.cpk.toFixed(4)):c.v(b)))};
+  if (which==='bench') return {head:BC.map(c=>c.h+(c.u?' ('+c.u+')':'')),rows:S.benchExportList.map(b=>BC.map(c=>c.k==='cpk'?(b.cpk==null?'':+b.cpk.toFixed(4)):c.x?c.x(b):c.v(b)))};
 }
 function doExport(which,fmt){
   const d=exportData(which), name=`Projected_Cost_${which}_LTL_${coName()}_${monLabel(S.calc.M)}`;
@@ -933,12 +955,12 @@ function doExport(which,fmt){
 
 /* ---------- render / events ---------- */
 /* ---------- 5 · Metrics Definition settings ---------- */
-function cfgShow(){ $('cfgMs').checked=MCFG.useMs; $('cfgDest').checked=MCFG.useDest; $('cfgDoor').value=MCFG.door; $('cfgPick').value=MCFG.pick; $('cfgThin').value=MCFG.thin; $('cfgHigh').value=MCFG.high; $('cfgMinGr').value=MCFG.minGr; $('cfgMinOn').checked=MCFG.minOn; $('cfgNhOn').checked=MCFG.nhOn; $('cfgCapOn').checked=MCFG.capOn; $('cfgCapCpk').value=MCFG.capCpk; $('cfgCapAw').value=MCFG.capAw;
+function cfgShow(){ $('cfgMs').checked=MCFG.useMs; $('cfgDest').checked=MCFG.useDest; $('cfgDoor').value=MCFG.door; $('cfgPick').value=MCFG.pick; $('cfgThin').value=MCFG.thin; $('cfgHigh').value=MCFG.high; $('cfgMinGr').value=MCFG.minGr; $('cfgMinOn').checked=MCFG.minOn; { const dm=DEF_MEAS(); $('cfgMeas').innerHTML=MEAS.map(m=>`<label><input type="checkbox" value="${m.k}" ${dm.includes(m.k)?'checked':''}> ${m.h}</label>`).join('')+'<span style="color:var(--muted);font-size:11px">(columns shown in Zone and Circle tables; each table can still change its own with Measures ▾)</span>'; } $('cfgSegOn').checked=MCFG.segOn; $('cfgSegAdd').checked=MCFG.segAdd; $('cfgNhOn').checked=MCFG.nhOn; $('cfgCapOn').checked=MCFG.capOn; $('cfgCapCpk').value=MCFG.capCpk; $('cfgCapAw').value=MCFG.capAw;
   document.querySelectorAll('.cfgDoorTxt').forEach(e=>e.textContent='₹'+MCFG.door); document.querySelectorAll('.cfgPickTxt').forEach(e=>e.textContent='₹'+MCFG.pick);
   const d=JSON.stringify(MCFG)===JSON.stringify(Object.assign({},MCFG,MCFG_DEF)); $('cfgNote').textContent=d?'Default settings':'Changed from default (door/pickup default ₹1/kg)'; }
-async function cfgApply(next){ MCFG=next; try{ localStorage.setItem(MCFG_KEY,JSON.stringify(MCFG)); }catch(e){} cfgShow(); if(S.calc) await recalc(); }
+async function cfgApply(next){ const measChanged=JSON.stringify(next.defMeas||null)!==JSON.stringify(MCFG.defMeas||null); MCFG=next; if(measChanged&&typeof HT!=='undefined'){ for(const t in HT) HT[t].meas=DEF_MEAS(); htSave(); } try{ localStorage.setItem(MCFG_KEY,JSON.stringify(MCFG)); }catch(e){} cfgShow(); if(S.calc) await recalc(); }
 function cfgRead(){ const n=(id,d)=>{ const v=parseFloat($(id).value); return isFinite(v)&&v>=0?v:d; };
-  return {useMs:$('cfgMs').checked,useDest:$('cfgDest').checked,door:n('cfgDoor',1),pick:n('cfgPick',1),thin:Math.max(1,Math.round(n('cfgThin',3))),high:Math.max(1,n('cfgHigh',3)),minGr:Math.max(1,Math.round(n('cfgMinGr',2))),minOn:$('cfgMinOn').checked,nhOn:$('cfgNhOn').checked,capOn:$('cfgCapOn').checked,capCpk:n('cfgCapCpk',50),capAw:n('cfgCapAw',30)}; }
+  return {useMs:$('cfgMs').checked,useDest:$('cfgDest').checked,door:n('cfgDoor',1),pick:n('cfgPick',1),thin:Math.max(1,Math.round(n('cfgThin',3))),high:Math.max(1,n('cfgHigh',3)),minGr:Math.max(1,Math.round(n('cfgMinGr',2))),minOn:$('cfgMinOn').checked,nhOn:$('cfgNhOn').checked,capOn:$('cfgCapOn').checked,capCpk:n('cfgCapCpk',50),capAw:n('cfgCapAw',30),segOn:$('cfgSegOn').checked,segAdd:$('cfgSegAdd').checked,defMeas:[...$('cfgMeas').querySelectorAll('input:checked')].map(x=>x.value)}; }
 document.addEventListener('DOMContentLoaded',()=>{ cfgShow(); $('cfgApply').onclick=()=>cfgApply(cfgRead()); $('cfgReset').onclick=()=>cfgApply(Object.assign({},MCFG_DEF)); });
 function refresh(){
   renderTop();
@@ -960,7 +982,7 @@ function refresh(){
 }
 async function recalc(){ loading(VIA_LINK?'Loading '+monLabel($('fMonth').value)+' and the benchmark…':'Calculating benchmark…'); await tick();
   try{ await compute(); }catch(e){ loaded(); alert('Could not load: '+e.message); return; }
-  S.expanded.clear(); S.grPage=0; S.benchPage=0; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); loaded(); }
+  S.filters.dt.clear(); S.expanded.clear(); S.grPage=0; S.benchPage=0; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); loaded(); }
 function start(){
   if (!VIA_LINK && !S.rows.length){ $('welcome').classList.remove('hide'); return; }
   $('welcome').classList.add('hide'); ['app','tabNav','filterBar','dataQualityBar'].forEach(i=>$(i).classList.remove('hide'));
@@ -1009,7 +1031,8 @@ function bind(){
     if (j) alert(j.started?'Refresh started in the background. New files / engine data appear in a few minutes: click ⟳ Refresh data again or reload the page.':'A refresh is already running in the background. Reload the page in a few minutes.'); };
   $('btnSources').onclick=()=>showPage('src');
   ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).onchange=()=>{ S.grPage=0; refresh(); });
-  $('btnReset').onclick=()=>{ Object.values(S.filters).forEach(s=>s.clear()); ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).value=''); S.grScope=null; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); };
+  { let t=null; $('fGr').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ S.grQ=$('fGr').value.toUpperCase().split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean); S.grPage=0; refresh(); },300); }; }
+  $('btnReset').onclick=()=>{ Object.values(S.filters).forEach(s=>s.clear()); $('fGr').value=''; S.grQ=[]; ['fDoor','fPick','fHist','fFlag'].forEach(i=>$(i).value=''); S.grScope=null; document.querySelectorAll('[data-ms]').forEach(w=>msLabel(w,w.dataset.ms)); refresh(); };
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showPage(t.dataset.page));
   $('ltSwitch').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; S.co=b.dataset.co; $('ltSwitch').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); S.expanded.clear(); S.grPage=0; refresh(); };
   ['zone','circle'].forEach(t=>{ $(t==='zone'?'zoneTable':'circleTable').onclick=e=>htClick(t,e);
