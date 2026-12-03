@@ -43,7 +43,7 @@ var PC = {
   ARCHIVE_FOLDER_NAME: 'GR_ARCHIVE',
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
   COMPANIES: ['PARIVAHAN', 'EXPRESS'],
-  AGG_VER: 4,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out; v4: + Branch+Merge Station and Branch+Destination sums)
+  AGG_VER: 5,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out; v4: + Merge Station / Destination sums; v5: + door-only, pickup-only, door+pickup sums)
   MS_VER: 1,     // Merge Station column; a change re-reads the sources in place (the cache stays in use meanwhile)
   SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
@@ -541,6 +541,9 @@ function pcRebuildMonth_(m, idx) {
     if (!door && !pick) { a[9] += r[C.EXP]; a[10] += r[C.AW]; a[11]++; }
     if (door) a[12] += r[C.AW];
     if (pick) a[13] += r[C.AW];
+    // by GR type: [14..16] door only, [17..19] pickup only, [20..22] door + pickup (Σexp, Σaw, n)
+    var si = door && pick ? 20 : door ? 14 : pick ? 17 : -1;
+    if (si > 0) { a[si] += r[C.EXP]; a[si + 1] += r[C.AW]; a[si + 2]++; }
   };
   rows.forEach(function (r) {
     var ms0 = String(r[C.MS] || ''); if (ms0 && ms0 !== 'UNSPECIFIED') { var pk = r[C.LT] + '|' + r[C.CO] + '|' + r[C.DP] + '|' + ms0; dpMs[pk] = (dpMs[pk] || 0) + 1; }
@@ -550,18 +553,21 @@ function pcRebuildMonth_(m, idx) {
     var bad = !(r[C.EXP] > 0) || !(r[C.AW] >= 10);
     if (!bad && med[k]) { var x = r[C.EXP] / r[C.AW]; bad = x < med[k] / 3 || x > med[k] * 3; }
     if (bad) { dropped++; return; }
-    if (!a) a = agg[k] = [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DP], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0];
+    if (!a) a = agg[k] = [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DP], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var door = r[C.DTYPE] === 'DOOR', pick = Math.abs(r[C.PCHG] || 0) > 1e-9;
     a[6] += r[C.EXP]; a[7] += r[C.AW]; a[8]++;
     if (!door && !pick) { a[9] += r[C.EXP]; a[10] += r[C.AW]; a[11]++; }   // plain GRs: the benchmark base
     if (door) a[12] += r[C.AW];
     if (pick) a[13] += r[C.AW];
+    // by GR type: [14..16] door only, [17..19] pickup only, [20..22] door + pickup (Σexp, Σaw, n)
+    var si = door && pick ? 20 : door ? 14 : pick ? 17 : -1;
+    if (si > 0) { a[si] += r[C.EXP]; a[si + 1] += r[C.AW]; a[si + 2]++; }
     // fallback levels for routes with no Branch + Delivery Point history: Branch + Merge Station, Branch + Destination
     var ms = String(r[C.MS] || '');
     if (ms && ms !== 'UNSPECIFIED') { var km = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + ms;
-      add(aggM[km] = aggM[km] || [r[C.LT], r[C.CO], r[C.BRANCH], ms, r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick); }
+      add(aggM[km] = aggM[km] || [r[C.LT], r[C.CO], r[C.BRANCH], ms, r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick); }
     var kd = r[C.LT] + '|' + r[C.CO] + '|' + r[C.BRANCH] + '|' + r[C.DEST];
-    add(aggD[kd] = aggD[kd] || [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DEST], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick);
+    add(aggD[kd] = aggD[kd] || [r[C.LT], r[C.CO], r[C.BRANCH], r[C.DEST], r[C.ZONE], r[C.CIRCLE], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], r, door, pick);
   });
   var vals = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
   pcWriteGz_('AGGX_' + m + '.json.gz', { ms: vals(aggM), dest: vals(aggD), dpMs: Object.keys(dpMs).map(function (k) { return k.split('|').concat([dpMs[k]]); }) });
