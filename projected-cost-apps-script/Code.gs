@@ -36,6 +36,9 @@
 var PC = {
   NEW_DATA_FOLDER_ID: '1-dUY-vOllzXUkdUMLGlWlT6BTOGIVdh_',
   HISTORY_FROM: '2025-04',
+  LOCKED_TO: '2026-10',   // history Apr-2025 → this month is locked: read once, never re-read (only "Rebuild history")
+  LOCK_DAY: 10,           // a later month locks on this day of the next month (Nov-2026 locks on 10-Dec-2026)
+  USE_FOLDER_FILES: false, // the Drive folder "Projected cost" is not used: new months come only from the GR P&L master
   CACHE_FOLDER_NAME: 'PROJECTED_COST_CACHE',
   ARCHIVE_FOLDER_NAME: 'GR_ARCHIVE',
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
@@ -60,7 +63,22 @@ function doGet(e) {
 /* ---------- website (Cloudflare Pages) → same calls as google.script.run ----------
    GET <exec URL>?fn=pcMeta&a=[...]&k=<ACCESS_KEY>  →  {"v": <result>}  or  {"__err": "..."}
    ACCESS_KEY (script property) is the password the website asks for once; blank = no password. */
-var PC_PAGE_FUNCTIONS_ = { pcMeta: true, pcMonth: true, pcBench: true, pcRefreshNow: true };
+var PC_PAGE_FUNCTIONS_ = { pcMeta: true, pcMonth: true, pcBench: true, pcRefreshNow: true, pcRebuildHistoryNow: true };
+/** Last locked month: LOCKED_TO, or a later month once the LOCK_DAY of the month after it has come. */
+function pcLockedTo_() {
+  var now = new Date(), ist = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd'), y = +ist.slice(0, 4), m = +ist.slice(5, 7), d = +ist.slice(8, 10);
+  m -= (d >= PC.LOCK_DAY ? 1 : 2); while (m < 1) { m += 12; y--; }
+  var x = y + '-' + ('0' + m).slice(-2);
+  return x > PC.LOCKED_TO ? x : PC.LOCKED_TO;
+}
+/* Page "Rebuild history": read the locked months again too (archive + engine), in the background. */
+function pcRebuildHistoryNow() {
+  var idx = pcIndex_(); idx.histRebuild = true;
+  Object.keys(idx.archive || {}).forEach(function (k) { idx.archive[k].sig = ''; });
+  if (idx.engine) { idx.engine.buildId = ''; idx.engine.version = ''; }
+  pcLog_(idx, 'Rebuild history asked: locked months will be read again'); pcSaveIndex_(idx);
+  return pcRefreshNow();
+}
 function doPost(e) {
   var req = {};
   try { req = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) {}
@@ -86,7 +104,7 @@ function pcMeta() {
   return JSON.stringify({ ok: true, months: months, historyFrom: PC.HISTORY_FROM, refreshedAt: idx.refreshedAt || '',
     engine: idx.engine || {}, archive: Object.keys(idx.archive || {}).map(function (k) { return idx.archive[k].name; }),
     files: Object.keys(idx.newFiles || {}).map(function (k) { var f = idx.newFiles[k]; return { name: f.name, company: f.company, months: f.months, rows: f.rows, note: f.note || '' }; }),
-    log: (idx.log || []).slice(-15), running: !!PropertiesService.getScriptProperties().getProperty('PC_QUEUE') });
+    lockedTo: pcLockedTo_(), log: (idx.log || []).slice(-15), running: !!PropertiesService.getScriptProperties().getProperty('PC_QUEUE') });
 }
 
 /* ---------- fast answers for the page: results kept in the script cache until the data changes ----------
@@ -219,7 +237,8 @@ function pcRefresh() {
       pcContinueLater_();
     } else {
       props.deleteProperty('PC_QUEUE');
-      idx.refreshedAt = new Date().toISOString();
+      idx.refreshedAt = new Date().toISOString(); idx.lockedTo = pcLockedTo_();
+      if (idx.histRebuild) { delete idx.histRebuild; pcLog_(idx, 'History rebuilt'); }
       pcSaveIndex_(idx);
       pcWarm_(idx);
     }
@@ -249,6 +268,8 @@ function pcContinue() {
 function pcPlan_(idx) {
   var jobs = [];
   // 1) archive half-years (only re-read when they changed): Cloudflare R2 when its keys are set, else Drive GR_ARCHIVE
+  var needHist = idx.histRebuild || !Object.keys(idx.months || {}).length;
+  if (!needHist) { jobs.push({ type: 'engine' }); pcPlanFolder_(idx, jobs); return jobs; }   // history is locked: only the GR P&L master is checked
   var seen = {}, r2 = pcR2Cfg_(), af = r2 ? null : pcArchiveFolder_();
   if (r2) {
     var ix = pcR2Get_(r2, 'archive/index.json');
@@ -274,16 +295,18 @@ function pcPlan_(idx) {
   Object.keys(idx.archive || {}).forEach(function (id) { if (!seen[id]) jobs.push({ type: 'archiveGone', id: id, name: idx.archive[id].name }); });
   // 2) engine (re-read when its build/version changed)
   jobs.push({ type: 'engine' });
-  // 3) new-folder files
+  pcPlanFolder_(idx, jobs);
+  return jobs;
+}
+function pcPlanFolder_(idx, jobs) {
+  // 3) new-folder files (off: USE_FOLDER_FILES false → files read before are dropped and their months rebuilt from the master)
   var seenNew = {};
-  pcListNewFiles_().forEach(function (x) {
+  (PC.USE_FOLDER_FILES ? pcListNewFiles_() : []).forEach(function (x) {
     seenNew[x.id] = 1;
     var old = (idx.newFiles || {})[x.id];
     if (!old || old.sig !== x.sig) jobs.push({ type: 'newFile', id: x.id, name: x.name, sig: x.sig, folderCompany: x.folderCompany, mime: x.mime });
   });
   Object.keys(idx.newFiles || {}).forEach(function (id) { if (!seenNew[id]) jobs.push({ type: 'newGone', id: id, name: idx.newFiles[id].name }); });
-  // 4) months to rebuild are added by the jobs above
-  return jobs;
 }
 
 function pcRunJob_(job, idx, queue) {
@@ -319,7 +342,7 @@ function pcRunJob_(job, idx, queue) {
     (f.months || []).forEach(function (m) { dirty[m] = 1; });
     var c = pcCacheFile_('NEW_' + job.id + '.json.gz'); if (c) c.setTrashed(true);
     delete idx.newFiles[job.id];
-    pcLog_(idx, 'File removed from folder: ' + job.name);
+    pcLog_(idx, (PC.USE_FOLDER_FILES ? 'File removed from folder: ' : 'Folder file no longer used (data from GR P&L master): ') + job.name);
   } else if (job.type === 'month') {
     pcRebuildMonth_(job.m, idx);
   }
@@ -346,7 +369,10 @@ function pcEngineJob_(idx, dirty) {
     });
   }
   var months = Object.keys(byM).sort();
-  months.forEach(function (m) { pcWriteGz_('ENG_' + m + '.json.gz', byM[m]); dirty[m] = 1; });
+  var lock = pcLockedTo_(), skipped = [];
+  months.forEach(function (m) { if (m <= lock && !idx.histRebuild && pcCacheFile_('ENG_' + m + '.json.gz')) { skipped.push(m); return; }   // locked month: kept as saved
+    pcWriteGz_('ENG_' + m + '.json.gz', byM[m]); dirty[m] = 1; });
+  if (skipped.length) pcLog_(idx, 'Locked months kept as saved (not re-read): ' + skipped.join(', '));
   idx.engine = { buildId: head.buildId, version: head.version, months: months, rows: head.rowCount, at: new Date().toISOString() };
   pcLog_(idx, 'Engine build ' + String(head.buildId).slice(0, 8) + ': ' + months.length + ' months (' + (months[0] || '-') + ' → ' + (months[months.length - 1] || '-') + ')');
 }
@@ -383,7 +409,10 @@ function pcEngineDriveJob_(idx, dirty) {
     Object.keys(got).forEach(function (m) { (byM[m] = byM[m] || []).push.apply(byM[m], got[m]); });
   });
   var months = Object.keys(byM).sort();
-  months.forEach(function (m) { pcWriteGz_('ENG_' + m + '.json.gz', byM[m]); dirty[m] = 1; });
+  var lock = pcLockedTo_(), skipped = [];
+  months.forEach(function (m) { if (m <= lock && !idx.histRebuild && pcCacheFile_('ENG_' + m + '.json.gz')) { skipped.push(m); return; }   // locked month: kept as saved
+    pcWriteGz_('ENG_' + m + '.json.gz', byM[m]); dirty[m] = 1; });
+  if (skipped.length) pcLog_(idx, 'Locked months kept as saved (not re-read): ' + skipped.join(', '));
   idx.engine = { buildId: st.buildId, version: st.version, months: months, rows: st.rowCount, at: new Date().toISOString(), via: 'drive' };
   pcLog_(idx, 'Engine (Drive) build ' + String(st.buildId).slice(0, 8) + ': ' + months.length + ' months (' + (months[0] || '-') + ' → ' + (months[months.length - 1] || '-') + ')');
 }
