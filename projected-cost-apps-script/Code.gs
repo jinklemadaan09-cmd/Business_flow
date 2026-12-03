@@ -104,12 +104,15 @@ function pcMeta() {
   return JSON.stringify({ ok: true, months: months, historyFrom: PC.HISTORY_FROM, refreshedAt: idx.refreshedAt || '',
     engine: idx.engine || {}, archive: Object.keys(idx.archive || {}).map(function (k) { return idx.archive[k].name; }),
     files: Object.keys(idx.newFiles || {}).map(function (k) { var f = idx.newFiles[k]; return { name: f.name, company: f.company, months: f.months, rows: f.rows, note: f.note || '' }; }),
-    lockedTo: pcLockedTo_(), log: (idx.log || []).slice(-15), running: !!PropertiesService.getScriptProperties().getProperty('PC_QUEUE') });
+    dataVer: String(idx.dataVer || ''), lockedTo: pcLockedTo_(), log: (idx.log || []).slice(-15), running: !!PropertiesService.getScriptProperties().getProperty('PC_QUEUE') });
 }
 
 /* ---------- fast answers for the page: results kept in the script cache until the data changes ----------
    (CacheService holds 100 KB per key, so a long answer is split in parts.) */
-function pcDataVer_() { return String(pcIndex_().dataVer || ''); }
+function pcDataVer_() {   // kept in script properties (fast); INDEX.json only when missing
+  var v = PropertiesService.getScriptProperties().getProperty('PC_DATAVER'); if (v) return v;
+  v = String(pcIndex_().dataVer || ''); if (v) PropertiesService.getScriptProperties().setProperty('PC_DATAVER', v); return v;
+}
 function pcCacheGet_(key) {
   var c = CacheService.getScriptCache(), head = c.get(key + ':n'); if (!head) return null;
   var n = +head, keys = []; for (var i = 0; i < n; i++) keys.push(key + ':' + i);
@@ -702,6 +705,7 @@ function pcIndex_() {
 }
 function pcSaveIndex_(idx) {
   var body = JSON.stringify(idx);
+  try { if (idx.dataVer) PropertiesService.getScriptProperties().setProperty('PC_DATAVER', String(idx.dataVer)); } catch (e) {}
   ['INDEX_BAK.json', 'INDEX.json'].forEach(function (n) {   // backup first, so one good copy always exists
     var f = pcCacheFile_(n);
     if (f) f.setContent(body); else pcCacheFolder_().createFile(n, body, 'application/json');
