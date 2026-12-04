@@ -44,7 +44,8 @@ var PC = {
   TIME_LIMIT_MS: 4.5 * 60 * 1000,
   COMPANIES: ['PARIVAHAN', 'EXPRESS'],
   AGG_VER: 6,    // benchmark sums layout; a change only rebuilds the month sums (v3: outliers left out; v4: + Merge Station / Destination sums; v5: + door-only, pickup-only, door+pickup sums; v6: + weight band sums AGGB)
-  BANDS: [50, 200, 1000],   // weight bands for the GR rate: < 50 kg, 50-200, 200-1000, 1000+ kg
+  BANDS: [50, 200, 1000],
+  REFRESH_MIN: 10,   // how often the server checks the GR P&L master for new data (minutes: 1, 5, 10, 15 or 30)   // weight bands for the GR rate: < 50 kg, 50-200, 200-1000, 1000+ kg
   MS_VER: 1,     // Merge Station column; a change re-reads the sources in place (the cache stays in use meanwhile)
   SCHEMA: 2      // cache layout; a change empties the cache and reads everything again (v2: PICKUP CHARGE + plain-GR benchmark sums)
 };
@@ -232,7 +233,8 @@ function pcSetup() {
   pcCacheFolder_();
   DriveApp.getFolderById(PC.NEW_DATA_FOLDER_ID).getName();   // checks access to the "Projected cost" folder
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'pcRefresh') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('pcRefresh').timeBased().everyHours(1).create();
+  ScriptApp.newTrigger('pcRefresh').timeBased().everyMinutes(PC.REFRESH_MIN).create();
+  PropertiesService.getScriptProperties().setProperty('PC_TRIG', 'm' + PC.REFRESH_MIN);
   pcRefresh();
 }
 
@@ -249,6 +251,10 @@ function pcRefresh() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;
   var t0 = Date.now(), props = PropertiesService.getScriptProperties();
+  if (props.getProperty('PC_TRIG') !== 'm' + PC.REFRESH_MIN) {   // check the GR P&L master every PC.REFRESH_MIN minutes (was every hour)
+    try { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'pcRefresh') ScriptApp.deleteTrigger(t); });
+      ScriptApp.newTrigger('pcRefresh').timeBased().everyMinutes(PC.REFRESH_MIN).create(); props.setProperty('PC_TRIG', 'm' + PC.REFRESH_MIN); } catch (e) {}
+  }
   try {
     var idx = pcIndex_();
     if (idx.schema !== PC.SCHEMA) {   // new cache layout: start from scratch once
