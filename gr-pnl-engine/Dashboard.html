@@ -18140,7 +18140,7 @@ setTimeout(render,0);
 .biz-table th.l,.biz-table td.l{text-align:left}
 .biz-table td.l{color:var(--navy)}
 .biz-table tr.biz-zone td{background:var(--blue-light);font-weight:700}
-.biz-table tfoot td{background:var(--blue-light);font-weight:800}
+.biz-table tfoot td{background:var(--blue-light);font-weight:800;border-top:2px solid var(--blue)}
 .biz-table .yield-treebtn{width:19px;height:19px;font-size:12px;padding:0;margin-right:6px;vertical-align:middle;line-height:1}
 .biz-table .up{color:var(--green)}.biz-table .dn{color:var(--red)}.biz-table .na{color:var(--muted2)}
 </style>
@@ -18281,7 +18281,9 @@ function build(p,pg,t,st,data){
   /* rows of one block (all of Pan India, or one zone) */
   /* Top N = highest Total Freight of the ranking month first; Bottom N = lowest first */
   /* Bottom skips names with no Total Freight in the ranking month (new or lost parties), so it lists the weakest billed ones */
-  const pickEnts=list=>{ if(st.dir==='bottom') list=list.filter(e=>Math.abs(tf(mom&&RANK_BASE?e.p:e.c))>1e-9).reverse(); return top?list.slice(0,top):list; };
+  /* SUBTOTAL row = the listed (Top / Bottom N) names only, not the grand total */
+  const SC=[], SP=[];
+  const pickEnts=list=>{ if(st.dir==='bottom') list=list.filter(e=>Math.abs(tf(mom&&RANK_BASE?e.p:e.c))>1e-9).reverse(); const out=top?list.slice(0,top):list; out.forEach(e=>{ for(const r of e.c) SC.push(r); for(const r of e.p) SP.push(r); }); return out; };
   const blocks=st.scope==='zone'?split(cur,prv,'originzone').map(x=>({zone:short(x.k),c:x.c,p:x.p})):[{zone:null,c:cur,p:prv}];
   let lvCols=0, body='';
   if (sel.length){
@@ -18324,7 +18326,8 @@ function build(p,pg,t,st,data){
   const nameCols=nameHead.length;
   const head=!mom?`<tr>${nameHead.map(h=>`<th class="l">${esc(h)}</th>`).join('')}${meas.map(m=>`<th>${esc(mName(m))}</th>`).join('')}</tr>`
     :`<tr>${nameHead.map(h=>`<th class="l" rowspan="2">${esc(h)}</th>`).join('')}${meas.map(m=>`<th colspan="3">${esc(m[1])}</th>`).join('')}</tr><tr>${meas.map(()=>`<th>${mlab(data.B)}</th><th>${mlab(data.C)}</th><th>Variance %</th>`).join('')}</tr>`;
-  const foot=`<tr>${Array.from({length:nameCols},(_,i)=>`<td class="l">${i===0?'GRAND TOTAL':''}</td>`).join('')}${cells(cur,prv,0,1)}</tr>`;
+  const subLab='SUBTOTAL · '+(top?(st.dir==='bottom'?'BOTTOM ':'TOP ')+top:'ALL')+(st.scope==='zone'?' PER ZONE':'');
+  const foot=`<tr>${Array.from({length:nameCols},(_,i)=>`<td class="l">${i===0?subLab:''}</td>`).join('')}${cells(SC,SP,0,1)}</tr>`;
   p.querySelector('[data-wrap]').innerHTML=`<table class="biz-table"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table>`;
 }
 
