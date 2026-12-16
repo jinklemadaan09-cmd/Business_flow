@@ -15131,53 +15131,52 @@ function buildDeck(opts){
     /* ================= LOST CUSTOMER RETENTION (report month) ================= */
     try{ (function(){
       const LNK=String(opts.dataLink||'').trim()||MRM_SHEET_URL, oS=(t,sub)=>{ const sl=oS0(t,sub); sl.addText([{ text:'📎 See data (planning month filter)', options:{ hyperlink:{ url:LNK, tooltip:'MRM ground analysis sheet' }, color:'1F2A6B', bold:true, underline:true } }], { x:8.6, y:7.3, w:3.6, h:0.2, fontFace:F, fontSize:8.5, align:'right', margin:0, isTextBox:true }); return sl; };
-      const H6=[]; for(let i=6;i>=1;i--) H6.push(mkAdd(month,-i)); const L3=H6.slice(3), HS=new Set(H6);
+      /* LOST = same rule as the dashboard (Metric Definitions > NBD gap, default 6): a consignor with business before,
+         but no GR in the last G months before the planning month (G months up to and including the report month). */
+      const G=Math.max(1,Math.round(+((App.settings||{}).nbdGapMonths)||6)), P=CM, W0=mkAdd(P,-G), ml=m=>MS[+m.slice(5,7)-1], mY=m=>`${ml(m)}-${m.slice(2,4)}`;
       const LC=new Map();
-      for(const r of ALLR){ const m=r.monthKey; if(!(HS.has(m)||m===month||m===CM)) continue; const n=consOf(r); if(!n) continue; const k=cKey(n); if(!k) continue;
-        let c=LC.get(k); if(!c){ c={ name:n, m:{}, z:{}, b:{}, p:{}, tf:0, gp:0, last:'', tel:'' }; LC.set(k,c); }
-        const v=(+r.total||0)/1e5; c.m[m]=(c.m[m]||0)+v; if(v>0&&m>c.last) c.last=m;
-        if(HS.has(m)){ const z=tCaseN(zShort(oZone(r))); c.z[z]=(c.z[z]||0)+v; const b=String(r.origin||'').trim(); c.b[b]=(c.b[b]||0)+v; const pr=isExp(r)?'EXP':prodOf(r)==='FTL'?'FTL':'PTL'; c.p[pr]=(c.p[pr]||0)+v;
+      for(const r of ALLR){ const m=r.monthKey; if(!m||m>P) continue; const n=consOf(r); if(!n) continue; const k=cKey(n); if(!k) continue;
+        let c=LC.get(k); if(!c){ c={ name:n, m:{}, z:{}, b:{}, p:{}, tf:0, gp:0, tel:'' }; LC.set(k,c); }
+        const v=(+r.total||0)/1e5; c.m[m]=(c.m[m]||0)+v;
+        if(m<W0){ const z=tCaseN(zShort(oZone(r))); c.z[z]=(c.z[z]||0)+v; const b=String(r.origin||'').trim(); c.b[b]=(c.b[b]||0)+v; const pr=isExp(r)?'EXP':prodOf(r)==='FTL'?'FTL':'PTL'; c.p[pr]=(c.p[pr]||0)+v;
           c.tf+=+r.total||0; c.gp+=(+r.total||0)-(+r.totalexpense||0); if(!c.tel&&r.cngrtel) c.tel=String(r.cngrtel); } }
-      const LL=[];
-      for(const c of LC.values()){ const act=H6.filter(m=>(c.m[m]||0)>0.05).length, avg=H6.reduce((t,m)=>t+(c.m[m]||0),0)/6; if(act<3||avg<1) continue;
-        const rm=c.m[month]||0, cm=c.m[CM]||0, st=rm<0.01&&cm<0.01?'LOST':rm<avg*0.4?'DROPPING':''; if(!st) continue;
-        const gpp=c.tf?c.gp/c.tf*100:null, t=L3.map(m=>c.m[m]||0);
-        const sig=ok(gpp)&&gpp<5?'GP below 5%: we were under-priced'
-          : st==='LOST'&&c.last&&c.last<H6[5]?`Stopped after ${MS[+c.last.slice(5,7)-1]}: check service / complaint`
-          : t[0]>t[2]*1.5&&t[2]>0?'Falling each month: likely a competitor'
-          : st==='LOST'?`Stopped after ${MS[+H6[5].slice(5,7)-1]}: check rate / service`:'Far below normal: volume shifted';
-        LL.push({ c, st, avg, rm, cm, t, gpp, sig, risk:avg-rm, zone:top(c.z)||'—', br:top(c.b)||'', prod:top(c.p)||'' }); }
-      LL.sort((a,b)=>b.risk-a.risk);
-      const lost=LL.filter(x=>x.st==='LOST'), drop=LL.filter(x=>x.st==='DROPPING'), sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
-      const s=oS('LOST CUSTOMER RETENTION', `CONSIGNOR WISE  ·  ₹ LAKH  ·  REGULAR = BOOKED IN 3+ OF ${MS[+H6[0].slice(5,7)-1]}–${MS[+H6[5].slice(5,7)-1]}, AVG ≥ ₹1 L/MONTH`);
+      const LL=[], BACK=[];
+      for(const c of LC.values()){
+        const before=Object.keys(c.m).filter(m=>m<W0&&c.m[m]>0.005).sort(); if(!before.length) continue;
+        let inWin=false; for(const m in c.m) if(m>=W0&&m<P&&c.m[m]>0.005){ inWin=true; break; } if(inWin) continue;
+        const last=before[before.length-1], avg=before.reduce((t,m)=>t+c.m[m],0)/before.length, gpp=c.tf?c.gp/c.tf*100:null, cur=c.m[P]||0;
+        const x={ c, last, lastV:c.m[last], avg, act:before.length, gpp, cur, zone:top(c.z)||'—', br:top(c.b)||'', prod:top(c.p)||'' };
+        x.sig=ok(gpp)&&gpp<5?'GP below 5%: win back only at a revised rate' : x.act>=3?`Was regular (${x.act} months): visit this week` : 'Occasional before: call to check need';
+        (cur>0.005?BACK:LL).push(x); }
+      LL.sort((a,b)=>b.avg-a.avg); BACK.sort((a,b)=>b.cur-a.cur);
+      const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+      const s=oS('LOST CUSTOMER RETENTION', `CONSIGNOR WISE  ·  ₹ LAKH  ·  LOST = NO BUSINESS IN THE LAST ${G} MONTHS (${mY(W0)} TO ${mY(month)}), BUSINESS BEFORE`);
       const card=(x,col,t1,t2,t3)=>{ s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y:1.35, w:4.0, h:0.9, rectRadius:0.08, fill:{ color:'FFFFFF' }, line:{ color:col, width:1.25 } });
         s.addText(t1, { x:x+0.15, y:1.4, w:3.7, h:0.22, fontFace:F, fontSize:9.5, bold:true, color:'555555', margin:0, isTextBox:true });
         s.addText(t2, { x:x+0.15, y:1.6, w:3.7, h:0.38, fontFace:F, fontSize:20, bold:true, color:col, margin:0, isTextBox:true });
         s.addText(t3, { x:x+0.15, y:1.98, w:3.7, h:0.22, fontFace:F, fontSize:10, bold:true, color:NAVY, margin:0, isTextBox:true }); };
-      const N=9, top10=LL.slice(0,N);
-      card(0.45,RED,`LOST (NIL IN ${MS[+month.slice(5,7)-1].toUpperCase()} + ${CMS.toUpperCase()})`,`${lost.length} accounts`,`₹${fL(sum(lost,x=>x.avg))} L / month gone`);
-      card(4.63,AMB,`DROPPING (${MS[+month.slice(5,7)-1].toUpperCase()} < 40% OF AVG)`,`${drop.length} accounts`,`₹${fL(sum(drop,x=>x.risk))} L / month short`);
-      card(8.81,OK,'WIN-BACK TARGET THIS MONTH',`Top ${Math.min(N,LL.length)} below`,`₹${fL(sum(top10,x=>x.risk))} L / month if recovered`);
-      const ml=m=>MS[+m.slice(5,7)-1];
-      const head=['CUSTOMER','ZONE · BRANCH','PROD','6M AVG',...L3.map(ml),ml(month).toUpperCase(),'LAST BOOKED','GP %','SIGNAL (FROM DATA)','REASON (AFTER CALL)','OWNER'].map(t=>H1(t,{ fontSize:8 }));
-      const n2=v=>v>0.005?fL(v):'0';
-      const body=top10.map(x=>{ const col=x.st==='LOST'?RED:AMB; return [ cellT(cName(x.c.name),{ align:'left', bold:true }), cellT(`${x.zone} · ${cName(x.br)}`,{ align:'left', fontSize:8 }), cellT(x.prod), cellT(fL(x.avg),{ bold:true }),
-        ...x.t.map(v=>cellT(n2(v))), cellT(n2(x.rm),{ bold:true, color:col }), cellT(x.c.last?`${ml(x.c.last)}-${x.c.last.slice(2,4)}`:'—',{ color:col }),
-        cellT(ok(x.gpp)?x.gpp.toFixed(1)+'%':'—',{ color:ok(x.gpp)&&x.gpp<10?RED:OK }), cellT(x.sig,{ align:'left', fontSize:8 }), cellT(''), cellT('') ]; });
-      const TOT=(lab,a,fill)=>{ const o={ bold:true, fill:{ color:fill } }; return [ cellT(lab,Object.assign({ align:'left' },o)), cellT(`${a.length} accounts`,o), cellT('',o), cellT(fL(sum(a,x=>x.avg)),o),
-        ...L3.map((m,i)=>cellT(fL(sum(a,x=>x.t[i])),o)), cellT(fL(sum(a,x=>x.rm)),Object.assign({},o,{ color:RED })), cellT('',o),
+      const N=9, topN=LL.slice(0,N);
+      card(0.45,RED,`LOST AT START OF ${CMN.toUpperCase()}`,`${LL.length} customers`,`₹${fL(sum(LL,x=>x.avg))} L / month when they were active`);
+      card(4.63,OK,`CAME BACK IN ${CMS.toUpperCase()} SO FAR`,`${BACK.length} customers`,`₹${fL(sum(BACK,x=>x.cur))} L booked${cmHave?` (1–${cmD} ${CMS})`:''}`);
+      card(8.81,AMB,'WIN-BACK TARGET THIS MONTH',`Top ${Math.min(N,LL.length)} below`,`₹${fL(sum(topN,x=>x.avg))} L / month if recovered`);
+      const head=['CUSTOMER','ZONE · BRANCH','PROD','LAST BOOKED','₹ THAT MONTH','AVG ₹ / MONTH (ACTIVE)','MONTHS ACTIVE','GP %','SIGNAL (FROM DATA)','REASON (AFTER CALL)','OWNER'].map(t=>H1(t,{ fontSize:8 }));
+      const body=topN.map(x=>[ cellT(cName(x.c.name),{ align:'left', bold:true }), cellT(`${x.zone} · ${cName(x.br)}`,{ align:'left', fontSize:8 }), cellT(x.prod),
+        cellT(mY(x.last),{ color:RED }), cellT(fL(x.lastV)), cellT(fL(x.avg),{ bold:true }), cellT(String(x.act)),
+        cellT(ok(x.gpp)?x.gpp.toFixed(1)+'%':'—',{ color:ok(x.gpp)&&x.gpp<10?RED:OK }), cellT(x.sig,{ align:'left', fontSize:8 }), cellT(''), cellT('') ]);
+      const TOT=(lab,a,fill)=>{ const o={ bold:true, fill:{ color:fill } }; return [ cellT(lab,Object.assign({ align:'left' },o)), cellT(`${a.length} customers`,o), cellT('',o), cellT('',o),
+        cellT(fL(sum(a,x=>x.lastV)),o), cellT(fL(sum(a,x=>x.avg)),Object.assign({},o,{ color:RED })), cellT('',o),
         cellT((()=>{ const tf=sum(a,x=>x.c.tf), gp=sum(a,x=>x.c.gp); return tf?(gp/tf*100).toFixed(1)+'%':'—'; })(),o),
-        cellT(`₹${fL(sum(a,x=>x.risk))} L / month to win back`,Object.assign({},o,{ align:'left', color:RED })), cellT('',o), cellT('',o) ]; };
+        cellT(`₹${fL(sum(a,x=>x.avg))} L / month to win back`,Object.assign({},o,{ align:'left', color:RED })), cellT('',o), cellT('',o) ]; };
       const rowsT=[head,...body];
-      if(LL.length){ rowsT.push(TOT(`TOTAL · TOP ${top10.length}`,top10,'E8ECF6')); rowsT.push(TOT('TOTAL · ALL LOST + DROPPING',LL,'D5DBEC')); }
-      else rowsT.push([cellT('No regular customer lost or dropping this month.',{ colspan:13, italic:true })]);
-      s.addTable(rowsT, { x:0.45, y:2.4, w:12.43, colW:[2.2,1.65,0.45,0.62,0.52,0.52,0.52,0.55,0.72,0.55,2.03,1.35,0.75], fontFace:F, fontSize:8.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.29, valign:'middle', margin:0.03 });
+      if(LL.length){ rowsT.push(TOT(`TOTAL · TOP ${topN.length}`,topN,'E8ECF6')); rowsT.push(TOT('TOTAL · ALL LOST',LL,'D5DBEC')); }
+      else rowsT.push([cellT(`No lost customer: everyone with business before ${mY(W0)} booked in the last ${G} months.`,{ colspan:11, italic:true })]);
+      s.addTable(rowsT, { x:0.45, y:2.4, w:12.43, colW:[2.3,1.7,0.45,0.8,0.8,0.95,0.7,0.6,2.0,1.4,0.73], fontFace:F, fontSize:8.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.29, valign:'middle', margin:0.03 });
       navyBox(s, 0.45, 6.42, 12.43, 0.8, 'RETENTION PLAN', [
-        { ic:'down', text:`Branch head calls every red account this week and fills Reason; sales visit for the top 5 (₹${fL(sum(lost.slice(0,5),x=>x.avg))} L / month).` },
-        { ic:'dot', text:'Under-priced accounts (GP below 10%): win back only at a revised rate. Full list with phone numbers is in the drill Excel.' } ], 10);
-      opts.__lostRows=LL.map(x=>({ Status:x.st, Consignor:x.c.name, Zone:x.zone, Branch:x.br, Product:x.prod, 'Phone':x.c.tel, '6M avg (₹ L)':+x.avg.toFixed(2),
-        ...Object.fromEntries(L3.map((m,i)=>[`${ml(m)} (₹ L)`, +x.t[i].toFixed(2)])), [`${ml(month)} (₹ L)`]:+x.rm.toFixed(2), [`${CMS} so far (₹ L)`]:+x.cm.toFixed(2),
-        'Last booked':x.c.last, 'GP %':ok(x.gpp)?+x.gpp.toFixed(1):null, 'Short vs avg (₹ L/month)':+x.risk.toFixed(2), Signal:x.sig, 'Reason (after call)':'', Owner:'' }));
+        { ic:'down', text:`Branch head calls every customer above this week and fills Reason; sales visit for the top 5 (₹${fL(sum(LL.slice(0,5),x=>x.avg))} L / month when active).` },
+        { ic:'dot', text:`Lost rule follows the dashboard (Metric Definitions > NBD gap = ${G} months). Full list with phone numbers is in the drill Excel.` } ], 10);
+      opts.__lostRows=LL.concat(BACK).map(x=>({ Status:x.cur>0.005?'CAME BACK':'LOST', Consignor:x.c.name, Zone:x.zone, Branch:x.br, Product:x.prod, Phone:x.c.tel, 'Last booked':mY(x.last), '₹ that month (L)':+x.lastV.toFixed(2),
+        'Avg ₹ / month when active (L)':+x.avg.toFixed(2), 'Months active':x.act, 'GP %':ok(x.gpp)?+x.gpp.toFixed(1):null, [`${CMS} so far (₹ L)`]:+x.cur.toFixed(2), Signal:x.sig, 'Reason (after call)':'', Owner:'' }));
+
     })(); }catch(e){ console.warn('lost customers slide', e); }
 
     /* ================= GROUND-LEVEL SLIDES (report month vs previous 6 months) ================= */
@@ -15549,7 +15548,7 @@ function ensureUi(){
         <div class="row" style="margin-top:6px"><label class="l" for="mrmPush">Push list</label><input type="file" id="mrmPush" accept=".xlsx,.xls,.xlsm" style="font-size:12px"></div>
         <div class="muted" id="mrmPushInfo" style="margin-top:4px"></div>
         <div class="row" style="margin-top:6px"><label class="l" for="mrmLink">Data sheet link</label><input type="url" id="mrmLink" placeholder="https://docs.google.com/spreadsheets/… (optional)" class="mrm-txt" style="flex:1;min-width:240px"></div>
-        <div class="muted" style="margin-top:2px">Adds a “See data” link on the Way Forward slides. Tip: tick below, upload the Excel to Drive / Sheets, paste its link here.</div>
+        <div class="muted" style="margin-top:2px">Optional. Blank = the “See data” link on the ground and Way Forward slides opens the MRM ground analysis sheet. Paste another link only to point them elsewhere.</div>
         <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:6px;cursor:pointer"><input type="checkbox" id="mrmDrillX" checked> Also download the drill data (Excel: zone, circle, business, customers)</label>
         <div class="muted" style="margin-top:6px">Agreed actions (optional, adds one slide):</div>
         <textarea id="mrmWf" rows="4" style="width:100%;box-sizing:border-box;margin-top:6px;font:12px/1.4 inherit;border:1px solid #c9d3dc;border-radius:6px;padding:6px" placeholder="Nepal FTL | +10 FTL loads per working day to Raxaul and Sunauli | Ops head | From 17 Dec"></textarea>
