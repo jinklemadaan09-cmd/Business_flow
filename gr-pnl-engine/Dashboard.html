@@ -13695,6 +13695,24 @@ function buildDeck(opts){
   const SEG_NAME = SEC ? Object.assign({}, SEG_NAME_G, { ALL:SEC.name }) : SEG_NAME_G;
   const pres = opts.pres || new window.PptxGenJS();
   if (!opts.pres){ pres.layout = 'LAYOUT_WIDE'; pres.author = 'Sugam Group'; pres.title = 'MRM ' + mShort(month); }
+  /* Google Slides ignores a chart's data-label format and shows the number as stored (e.g. 12.3457).
+     So every chart stores its values already rounded to the label's decimals, and the same
+     number format is put on the chart data itself. PowerPoint looks the same as before. */
+  if (!pres.__mrmTidy){
+    pres.__mrmTidy = 1;
+    const decOf = fc => { const m = String(fc).split(';')[0].replace(/"[^"]*"/g,'').match(/\.(0+)/); return m ? m[1].length : 0; };
+    const tidy = (data, o) => {
+      const fc = (o && o.dataLabelFormatCode) || '0.00', p = Math.pow(10, decOf(fc));
+      (data||[]).forEach(z => { if (Array.isArray(z.values)) z.values = z.values.map(v => typeof v==='number' && isFinite(v) ? Math.round(v*p)/p : v); });
+      if (o && !o.valLabelFormatCode) o.valLabelFormatCode = fc;
+    };
+    const addSlide0 = pres.addSlide.bind(pres);
+    pres.addSlide = function(){
+      const sl = addSlide0.apply(null, arguments), addChart0 = sl.addChart.bind(sl);
+      sl.addChart = (type, data, o) => { tidy(data, o); return addChart0(type, data, o); };
+      return sl;
+    };
+  }
 
   const SG = opts.theme==='sugam';
   const TH = SG
@@ -14323,7 +14341,7 @@ function buildDeck(opts){
     const mn = it.ratio && lo>0 ? Math.max(0, lo-(hi-lo||hi*0.05)*1.6) : 0, mx = hi+(hi-mn)*0.18;
     if (SG) card(s, x, y, w, h); else s.addShape(pres.shapes.RECTANGLE, { x, y, w, h, fill:{ color:'FFFFFF' }, line:{ color:'BFC9D1', width:0.75 } });
     s.addText([{ text:it.l, options:{ bold:true, color:NAVY, fontSize:11.5 } },{ text:'  '+it.u, options:{ color:'666666', fontSize:9 } }], { x:x+0.1, y:y+0.04, w:w-0.2, h:0.28, fontFace:F, margin:0, isTextBox:true });
-    s.addChart(pres.charts.BAR, series.map(z=>({ name:z.name, labels:cats, values:z.values.map(v=>ok(v)?+v.toFixed(4):0) })), {
+    s.addChart(pres.charts.BAR, series.map(z=>({ name:z.name, labels:cats, values:z.values.map(v=>ok(v)?v:0) })), {
       x:x+0.02, y:y+0.3, w:w-0.04, h:h-0.33, barDir:'col', barGapWidthPct:o.gap||50, chartColors:colors,
       valAxisHidden:true, valAxisMinVal:mn, valAxisMaxVal:mx, valGridLine:{ style:'none' }, catGridLine:{ style:'none' },
       catAxisLabelFontFace:F, catAxisLabelFontSize:o.cfs||9, catAxisLabelColor:'1F1F1F', catAxisLineShow:true,
