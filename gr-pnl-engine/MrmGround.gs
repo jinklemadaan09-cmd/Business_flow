@@ -300,3 +300,104 @@ function MG_render_(model) {
   if (first) ss.setActiveSheet(first);
   SpreadsheetApp.flush();
 }
+
+
+/* ===================== Way Forward drill (sent by the dashboard) ===================== */
+/*
+ * When the MRM PPT is downloaded, the dashboard sends the drill Excel's Way Forward sheets here
+ * (they need the target file and push list, which live in the dashboard). Each goes to its own tab
+ * of the MRM ground analysis sheet, with the same "Planning month" filter. A new download for the
+ * same planning month replaces that month's rows; other months stay.
+ */
+var MG_WF_ = {
+  'Zone gap':       { tab: 'WF Zone gap',       data: 'd_wf_zone',   note: 'Zone pace vs the planning month target, as on the MRM Way Forward slides.' },
+  'Circle gap':     { tab: 'WF Circle gap',     data: 'd_wf_circle', note: 'Circle pace vs target, biggest shortfall first.' },
+  'Business drill': { tab: 'WF Business drill', data: 'd_wf_biz',    note: 'Parivahan FTL / LTL and Express: zone and circle behind pace, and what is needed per day.' },
+  'Nil customers':  { tab: 'WF Nil customers',  data: 'd_wf_nil',    note: 'Regular / planned customers with nothing booked yet in the planning month.' },
+  'Below ask':      { tab: 'WF Below ask',      data: 'd_wf_below',  note: 'Booking, but below 60% of what is due by today.' },
+  'Carrying':       { tab: 'WF Carrying',       data: 'd_wf_carry',  note: 'Ahead of what is due by today (Rs 0.5 L or more).' }
+};
+
+/** Dashboard call: payload = { plan: 'Dec-26', sheets: [[name, headers, rows], ...] }. */
+function mrmDrillSave(session, payload) {
+  try {
+    if (SETTINGS.REQUIRE_LOGIN && !checkSession_(session)) return { ok: false, error: 'LOGIN_REQUIRED' };
+    payload = payload || {};
+    var plan = String(payload.plan || '');
+    if (!/^[A-Z][a-z]{2}-\d\d$/.test(plan)) return { ok: false, error: 'Bad planning month' };
+    var lock = LockService.getScriptLock(); lock.waitLock(30000);
+    try {
+      var ss = SpreadsheetApp.openById(MG_.id), n = 0;
+      (payload.sheets || []).forEach(function (s) {
+        var W = MG_WF_[s && s[0]]; if (!W) return;
+        var heads = (s[1] || []).map(String), rows = (s[2] || []).filter(Array.isArray);
+        if (!heads.length) return;
+        MG_wfWrite_(ss, W, plan, heads, rows); n++;
+      });
+      SpreadsheetApp.flush();
+      return { ok: true, tabs: n };
+    } finally { lock.releaseLock(); }
+  } catch (err) {
+    return { ok: false, error: String(err && err.message || err) };
+  }
+}
+
+function MG_wfWrite_(ss, W, plan, heads, rows) {
+  var C = WT_.COLORS, cols = ['Planning month'].concat(heads), nc = cols.length;
+  var d = ss.getSheetByName(W.data) || ss.insertSheet(W.data);
+  var old = d.getLastRow() > 1 ? d.getRange(1, 1, d.getLastRow(), d.getLastColumn()).getValues() : [];
+  var keep = [];
+  if (old.length && old[0].map(String).join('|') === cols.join('|')) {
+    keep = old.slice(1).filter(function (r) { return String(r[0]) !== plan && String(r[0]) !== ''; });
+  }
+  var vals = [cols].concat(keep).concat(rows.map(function (r) {
+    var x = [plan].concat(r.slice(0, heads.length)); while (x.length < nc) x.push('');
+    return x.map(function (v) { return v == null ? '' : v; });
+  }));
+  d.clear(); WT_fit_(d, vals.length + 1, nc);
+  for (var j = 1; j <= nc; j++) {
+    if (j === 1 || vals.slice(1).every(function (r) { return typeof r[j - 1] === 'string'; })) d.getRange(1, j, vals.length, 1).setNumberFormat('@');
+  }
+  d.getRange(1, 1, vals.length, nc).setValues(vals);
+  if (!d.isSheetHidden()) d.hideSheet();
+
+  var months = []; vals.slice(1).forEach(function (r) { if (months.indexOf(String(r[0])) < 0) months.push(String(r[0])); });
+  var mi = function (lab) { return WT_MON_.indexOf(lab.slice(0, 3)) + 12 * (+lab.slice(4)); };
+  months.sort(function (a, b) { return mi(b) - mi(a); });
+  var perM = {}; vals.slice(1).forEach(function (r) { perM[r[0]] = (perM[r[0]] || 0) + 1; });
+  var maxList = Math.max.apply(null, [10].concat(Object.keys(perM).map(function (k) { return perM[k]; })));
+  var num = []; for (var k = 2; k <= nc; k++) if (vals.length > 1 && vals.slice(1).every(function (r) { return r[k - 1] === '' || typeof r[k - 1] === 'number'; })) num.push(k);
+
+  var sh = ss.getSheetByName(W.tab) || ss.insertSheet(W.tab);
+  sh.clear(); sh.clearConditionalFormatRules();
+  sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
+  sh.setHiddenGridlines(true);
+  WT_fit_(sh, maxList + 10, nc);
+  var L = function (j) { return String.fromCharCode(64 + j); };
+  sh.getRange('A1').setValue('Way Forward · ' + W.tab.replace(/^WF /, '')).setFontSize(14).setFontWeight('bold').setFontColor(C.head);
+  sh.getRange('A2:B2').setNumberFormat('@').setValues([['Planning month', plan]]);
+  sh.getRange('A2').setFontColor(C.sub).setHorizontalAlignment('right');
+  sh.getRange('B2').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(months, true).setAllowInvalid(false).build())
+    .setBackground(C.ctl).setFontWeight('bold').setFontColor(C.head).setHorizontalAlignment('center')
+    .setBorder(true, true, true, true, false, false, '#9AA0A6', SpreadsheetApp.BorderStyle.SOLID);
+  sh.getRange('C2').setValue('Saved from the MRM PPT download · ' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd-MM-yyyy HH:mm')).setFontColor(C.sub);
+  sh.getRange('A3').setValue(W.note + ' Amounts in Rs Lakh. Updated each time the MRM PPT is downloaded for that planning month.').setFontColor(C.sub).setFontSize(9);
+  var tot = cols.slice(1).map(function (c, j0) {
+    var j = j0 + 2;
+    if (j0 === 0) return '="TOTAL · "&COUNTIF(' + W.data + '!$A:$A,$B$2)&" rows"';
+    if (num.indexOf(j) >= 0 && !/%|per day|L\/day|units/i.test(c)) return '=SUMIFS(' + W.data + '!$' + L(j) + ':$' + L(j) + ',' + W.data + '!$A:$A,$B$2)';
+    return '';
+  });
+  sh.getRange(4, 1, 1, nc - 1).setFormulas([tot]).setBackground(C.total).setFontWeight('bold');
+  sh.getRange(4, 2, 1, Math.max(1, nc - 2)).setNumberFormat('#,##0.00');
+  var sel = cols.map(function (c, j0) { return L(j0 + 1); }).slice(1).join(', ');
+  var q = '"select ' + sel + ' where A = \'"&$B$2&"\'"';
+  sh.getRange(5, 1).setFormula('=IFERROR(QUERY(' + W.data + '!$A$1:$' + L(nc) + ',' + q + ',1),"No rows for this month")');
+  sh.getRange(5, 1, 1, nc - 1).setBackground(C.head).setFontColor(C.headText).setFontWeight('bold').setWrap(true)
+    .setHorizontalAlignment('center').setVerticalAlignment('middle');
+  sh.setRowHeight(5, 40);
+  sh.getRange(6, 1, maxList, nc - 1).setBorder(true, true, true, true, true, true, C.line, SpreadsheetApp.BorderStyle.SOLID);
+  num.forEach(function (j) { sh.getRange(6, j - 1, maxList, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right'); });
+  sh.setColumnWidths(1, nc - 1, 120);
+  sh.setFrozenRows(5);
+}
