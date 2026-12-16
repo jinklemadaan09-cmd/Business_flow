@@ -144,9 +144,10 @@ function MG_build_(headers, eachRow, extra) {
       var zone = MG_top_(merge(H6.map(function (m) { return c.z[m]; }))) || MG_top_(c.z[R] || {}) || '-';
       var br = MG_top_(merge(H6.map(function (m) { return c.b[m]; }))) || MG_top_(c.b[R] || {}) || '-';
       var pr = MG_top_(c.pr) || '';
-      // LOST (dashboard rule): business before, no GR in the GAP months before the planning month
+      // LOST (dashboard rule): business before, no GR in the GAP months before the planning month.
+      // "Before" counts only months in the engine master (what the dashboard loads), not archived halves.
       var GAP = WT_.NBD_GAP || 6, W0 = P - GAP, bef = [], inWin = false;
-      Object.keys(c.m).forEach(function (m) { m = +m; if (c.m[m] > 0.005) { if (m < W0) bef.push(m); else if (m < P) inWin = true; } });
+      Object.keys(c.m).forEach(function (m) { m = +m; if (c.m[m] > 0.005) { if (m < W0) { if (have[m]) bef.push(m); } else if (m < P) inWin = true; } });
       if (bef.length && !inWin) {
         bef.sort(function (x, y) { return x - y; });
         var lm = bef[bef.length - 1], aAvg = sum(bef, function (m) { return c.m[m]; }) / bef.length;
@@ -232,6 +233,10 @@ function MG_render_(model) {
     var vals = [S.cols].concat(rows);
     d.clear(); WT_fit_(d, vals.length + 1, nc);
     d.getRange(1, 1, vals.length, 1).setNumberFormat('@');
+    // text columns (month labels like Feb-26) stay text, or Sheets reads them as dates
+    for (var j = 2; j <= nc; j++) {
+      if (rows.length && rows.every(function (r) { return typeof r[j - 1] === 'string'; })) d.getRange(1, j, vals.length, 1).setNumberFormat('@');
+    }
     d.getRange(1, 1, vals.length, nc).setValues(vals);
     if (!d.isSheetHidden()) d.hideSheet();
     // visible tab
