@@ -14653,7 +14653,7 @@ function buildDeck(opts){
       'GP %':[r=>true, r=>((+r.total||0)-(+r.totalexpense||0))*100, r=>+r.total||0, 'GP%'], 'FTL GP %':[r=>prodOf(r)==='FTL', r=>((+r.total||0)-(+r.totalexpense||0))*100, r=>+r.total||0, 'GP%'] };
     function whyOf(area, dirDown, cmp){
       const W=WM[area]; if(!W||!cmp) return null;
-      const [pred,num,den,lab,inv]=W, cs=new Set(cmp.cur), ps=new Set(cmp.prev), nc=cmp.perM?cmp.cur.length:1, np=cmp.perM?cmp.prev.length:1;
+      const [pred,num,den,lab,inv]=W, cs=new Set(cmp.cur), ps=new Set(cmp.prev), nc=cmp.perM?(cmp.nc||cmp.cur.length):1, np=cmp.perM?cmp.prev.length:1;
       const G=new Map(), get=(k)=>{ let g=G.get(k); if(!g){ g={ cn:0, cd:0, pn:0, pd:0 }; G.set(k,g); } return g; };
       for(const r of rows()){ const c=cs.has(r.monthKey), p=!c&&ps.has(r.monthKey); if(!(c||p)||!pred(r)) continue;
         const n=num(r), d=den?den(r):0, keys=['Z|'+wTC(oZone(r)), 'C|'+wTC(oZone(r))+'|'+wTC(r.origincircle), 'U|'+wTC(oZone(r))+'|'+wNorm(wCust(r))];
@@ -14826,19 +14826,22 @@ function buildDeck(opts){
       const qi=((+month.slice(5,7)-4)%12+12)%12/3|0, first=mkAdd(fyStart+'-04', qi*3);
       const cm=[]; for(let m=first; m<=month; m=mkAdd(m,1)) cm.push(m);
       const pf=mkAdd(first,-3), pm=[pf, mkAdd(pf,1), mkAdd(pf,2)];
-      const Cq=qInfo(first), Pq=qInfo(pf), part=cm.length<3;
+      /* the report month may have only some days loaded (e.g. Dec 1–14): count it as a fraction of a month */
+      const lmD=TILL?0:(lastDayOf(month)||0), mFrac=lmD&&lmD<dimOf(month)?lmD/dimOf(month):1;
+      const Cq=qInfo(first), Pq=qInfo(pf), part=cm.length<3||mFrac<1, nCm=cm.length-1+mFrac;
       const s=oS(`Business Analysis ${Pq.q} v/s ${Cq.q}`, `${SUBALL}  ·  ${FY_TXT}`);
       const list=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.ey,IT.gpp];
-      const pv=it=>itVal(it,pm,part), cv=it=>itVal(it,cm,part);
+      /* compare complete totals: Q2 full quarter vs Q3 so far (no per-month averaging) */
+      const pv=it=>itVal(it,pm), cv=it=>itVal(it,cm);
       /* part quarter: money rows compare the average per month (Q2 total ÷ 3 vs Q3 till-date total ÷ months so far), shown under each total */
-      const avgL=(it,v)=>`avg ${it.fmt(v)} / month`;
-      const body=list.map(it=>{ const a=itVal(it,pm), b=itVal(it,cm), g=chg(it,cv(it),pv(it)), pa=part&&it.flow;
+      const body=list.map(it=>{ const a=itVal(it,pm), b=itVal(it,cm), g=chg(it,cv(it),pv(it));
         return [ { text:it.k==='gpp'?'GP % - OVERALL':lblO(it), options:{ bold:true, align:'left' } },
-          { text:[{ text:it.fmt(a), options:{ bold:true, breakLine:pa } }].concat(pa?[{ text:avgL(it,pv(it)), options:{ fontSize:8.5, color:'555555' } }]:[]), options:{ align:'center' } },
-          { text:[{ text:it.fmt(b), options:{ bold:true, breakLine:true } },{ text:(pa?avgL(it,cv(it))+'  ·  ':'')+chgTxt(it,g)+(pa?` vs ${Pq.q} avg`:' QoQ'), options:{ fontSize:8.5, bold:true, color:gColor(g) } }], options:{ align:'center' } } ]; });
-      s.addTable([[H1('PARAMETERS'),H1(Pq.label),H1(Cq.label+(part?` · till ${MS[+month.slice(5,7)-1]}`:''))],...body], { x:0.45, y:1.45, w:12.43, colW:[3.6,4.4,4.43], fontFace:F, fontSize:11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' },
+          { text:it.fmt(a), options:{ align:'center', bold:true } },
+          { text:[{ text:it.fmt(b), options:{ bold:true, breakLine:true } },{ text:chgTxt(it,g)+` vs ${Pq.q}`, options:{ fontSize:8.5, bold:true, color:gColor(g) } }], options:{ align:'center' } } ]; });
+      s.addTable([[H1('PARAMETERS'),H1(Pq.label),H1(Cq.label+(part?` · till ${mFrac<1?lmD+' ':''}${MS[+month.slice(5,7)-1]}`:''))],...body], { x:0.45, y:1.45, w:12.43, colW:[3.6,4.4,4.43], fontFace:F, fontSize:11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' },
         rowH:[0.3,...Array(list.length).fill(0.44)], valign:'middle', margin:0.04 });
-      const qs=(it)=>{ const a=pv(it), b=cv(it); return Object.assign({ area:it.l }, moveStatus(a,b,it.pts?f1p:money(it),{ pts:it.pts, abs:it.ratio&&!it.pts })); };
+      const qs=(it)=>{ const a=pv(it), b=cv(it), o=Object.assign({ area:it.l }, moveStatus(a,b,it.pts?f1p:money(it),{ pts:it.pts, abs:it.ratio&&!it.pts }));
+        if(part&&it.flow&&ok(a)&&ok(b)&&b<a) o.st+=` · need ${money(it)(a-b)} more`; return o; };
       const fr=[qs(IT.tf),qs(IT.ptl),qs(IT.ftl)];
       /* FTL customers that dropped the most between the two quarters */
       const custOf=r=>{ const c=String(r.customer||'').trim(); return c && c!=='UNSPECIFIED' ? c : String(r.cngr||'').trim(); };
@@ -14847,14 +14850,14 @@ function buildDeck(opts){
       const cNorm=c=>String(c).toUpperCase().replace(/\(.*$/,' ').replace(/[^A-Z0-9& ]/g,' ').split(/\s+/).filter(x=>x&&!SUFX.test(x)).join(' ');
       const cTf=(mks)=>{ const set=new Set(mks), m=new Map(); for(const r of rows()){ if(!set.has(r.monthKey) || prodOf(r)!=='FTL') continue; const k=cNorm(custOf(r)); if(!k) continue; m.set(k,(m.get(k)||0)+(+r.total||0)); } return m; };
       const cp=cTf(pm), cc=cTf(cm), drops=[];
-      for(const [k,v] of cp){ const d=part?(cc.get(k)||0)/cm.length - v/pm.length:(cc.get(k)||0)-v; if(d<0) drops.push([k,d]); }
+      for(const [k,v] of cp){ const d=(cc.get(k)||0)-v; if(d<0) drops.push([k,d]); }
       drops.sort((a,b)=>a[1]-b[1]);
       const nm=k=>{ const w=k.split(' ').filter(x=>x!=='INDUSTRIES');
         const t=w.slice(0,2).map(x=>x.length<=3?x.toUpperCase():x[0]+x.slice(1).toLowerCase()).join(' ');
         return t || k; };
-      if(drops.length) fr.push({ area:'FTL Customers', ic:'down', st:drops.slice(0,3).map(([k,d])=>`${nm(k)} -₹${Math.round(Math.abs(d)/1e5)} L`).join(', ')+(part?' (avg/month)':'') });
+      if(drops.length) fr.push({ area:'FTL Customers', ic:'down', st:drops.slice(0,3).map(([k,d])=>`${nm(k)} -₹${Math.round(Math.abs(d)/1e5)} L`).join(', ')+(part?` (${Cq.q} so far vs ${Pq.q})`:'') });
       fr.push(qs(IT.gpp));
-      focusTable(s, 4.85, fr, { rh:0.4, fs:11, cmp:{ cur:cm, prev:pm, perM:part } });
+      focusTable(s, 4.85, fr, { rh:0.4, fs:11, cmp:{ cur:cm, prev:pm } });
     })();
 
     /* ---------- 5) GP TREND — LAST 6 MONTHS ---------- */
