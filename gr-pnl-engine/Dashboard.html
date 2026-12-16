@@ -14638,13 +14638,30 @@ function buildDeck(opts){
       return out.map(k=>({ ic:k.v<0?'down':'up', text:k.text }));
     }
     /* FOCUS AREA · STATUS · ACTION POINT · OWNER (action + owner left blank to fill in) */
+    /* suggested action point for a focus row (editable in PowerPoint) */
+    function actFor(r){
+      const a=String(r.area||''), up=r.ic==='up', dn=r.ic==='down';
+      if(r.ic==='flat'&&!/Cost/i.test(a)) return 'Hold the run rate; review weekly';
+      if(/^Total Revenue/i.test(a)) return dn?'Recover the gap zone-wise: daily run-rate review with zone heads; push top-ask accounts (see Way Forward)':'Keep the run rate; lock next-month volumes with top accounts';
+      if(/^PTL Revenue/i.test(a)) return dn?'Add PTL GRs/day in the short circles; revive nil PTL accounts; branch-wise daily booking target':'Hold PTL volume; add new accounts in the growing circles';
+      if(/^FTL Revenue/i.test(a)) return dn?'Win back lost FTL lanes; daily load plan with top 10 FTL accounts; quote fast on spot loads':'Hold FTL volume without cutting below the GP floor';
+      if(/FTL Customers/i.test(a)) return 'Account managers to meet these customers this week, find the reason for the drop and get a monthly volume commitment';
+      if(/FTL GP/i.test(a)) return dn?'Reprice loss lanes; no FTL below the country GP floor (India 10%, Nepal 18%, BD 24%, Bhutan 28%)':'Keep the GP floors on every FTL quote';
+      if(/GP Volatility/i.test(a)) return dn?'Find the dip months\' loss lanes and customers; fix rate or vehicle cost before month close':'Keep monthly GP review at lane level';
+      if(/^(Gross Profit|GP %)/i.test(a)) return dn?'Drop or reprice negative-GP lanes; control vehicle hire cost; review discounts above 10%':'Hold margin while pushing volume';
+      if(/Cost per KG|Cost$/i.test(a)) return /Cost$/i.test(a)||dn?'Improve load factor and vehicle sourcing in this zone; cut empty / part-load trips':'Keep load factor; share the cost saving lanes';
+      if(/Yield/i.test(a)) return dn?'Revise rates on below-yield lanes and customers; stop discounting below the floor rate':'Hold the rate; extend the revised rates to more lanes';
+      if(/ZONE|Zone/.test(a)) return dn?'Zone head: daily review of the short circles and top customers; recover the lost volume this month':'Keep the momentum; share what worked with other zones';
+      if(/Destination|Nepal|Bangladesh|Bhutan/i.test(a)) return dn?'Push loads on this destination: tie up return loads and fix rates with border customers':'Hold the volume on this destination';
+      return dn?'Owner to find the reason and fix it this month':up?'Keep it up':'';
+    }
     function focusTable(s, y, rows, o){
       o=o||{}; const rh=o.rh||0.36;
       const head=['FOCUS AREA','STATUS','ACTION POINT','OWNER'].map(t=>H1(t));
       const body=rows.filter(Boolean).map(r=>[
         { text:r.area, options:{ bold:true, align:'left' } },
         { text:(r.ic==='up'?'▲ ':r.ic==='down'?'▼ ':'')+r.st, options:{ bold:true, align:'left', color:STC[r.ic]||'1F1F1F' } },
-        { text:r.act||'', options:{ align:'left' } }, { text:r.own||'', options:{ align:'center' } }]);
+        { text:r.act||actFor(r), options:{ align:'left', fontSize:Math.max(8.5,(o.fs||11)-1.5) } }, { text:r.own||'', options:{ align:'center' } }]);
       s.addTable([head,...body], { x:0.45, y, w:12.43, colW:[2.3,4.0,4.33,1.8], fontFace:F, fontSize:o.fs||11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' },
         rowH:[0.3, ...Array(body.length).fill(rh)], valign:'middle', margin:0.05 });
     }
@@ -14767,22 +14784,27 @@ function buildDeck(opts){
       const s=oS(`Business Analysis ${Pq.q} v/s ${Cq.q}`, `${SUBALL}  ·  ${FY_TXT}`);
       const list=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.ey,IT.gpp];
       const pv=it=>itVal(it,pm,part), cv=it=>itVal(it,cm,part);
-      const body=list.map(it=>{ const a=itVal(it,pm), b=itVal(it,cm), g=chg(it,cv(it),pv(it));
-        return [ { text:it.k==='gpp'?'GP % - OVERALL':lblO(it), options:{ bold:true, align:'left' } }, { text:it.fmt(a), options:{ align:'center', bold:true } },
-          { text:[{ text:it.fmt(b), options:{ bold:true, breakLine:true } },{ text:chgTxt(it,g)+' QoQ'+(part&&it.flow?' (avg/month)':''), options:{ fontSize:8.5, bold:true, color:gColor(g) } }], options:{ align:'center' } } ]; });
+      /* part quarter: money rows compare the average per month (Q2 total ÷ 3 vs Q3 till-date total ÷ months so far), shown under each total */
+      const avgL=(it,v)=>`avg ${it.fmt(v)} / month`;
+      const body=list.map(it=>{ const a=itVal(it,pm), b=itVal(it,cm), g=chg(it,cv(it),pv(it)), pa=part&&it.flow;
+        return [ { text:it.k==='gpp'?'GP % - OVERALL':lblO(it), options:{ bold:true, align:'left' } },
+          { text:[{ text:it.fmt(a), options:{ bold:true, breakLine:pa } }].concat(pa?[{ text:avgL(it,pv(it)), options:{ fontSize:8.5, color:'555555' } }]:[]), options:{ align:'center' } },
+          { text:[{ text:it.fmt(b), options:{ bold:true, breakLine:true } },{ text:(pa?avgL(it,cv(it))+'  ·  ':'')+chgTxt(it,g)+(pa?` vs ${Pq.q} avg`:' QoQ'), options:{ fontSize:8.5, bold:true, color:gColor(g) } }], options:{ align:'center' } } ]; });
       s.addTable([[H1('PARAMETERS'),H1(Pq.label),H1(Cq.label+(part?` · till ${MS[+month.slice(5,7)-1]}`:''))],...body], { x:0.45, y:1.45, w:12.43, colW:[3.6,4.4,4.43], fontFace:F, fontSize:11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' },
         rowH:[0.3,...Array(list.length).fill(0.44)], valign:'middle', margin:0.04 });
       const qs=(it)=>{ const a=pv(it), b=cv(it); return Object.assign({ area:it.l }, moveStatus(a,b,it.pts?f1p:money(it),{ pts:it.pts, abs:it.ratio&&!it.pts })); };
       const fr=[qs(IT.tf),qs(IT.ptl),qs(IT.ftl)];
       /* FTL customers that dropped the most between the two quarters */
       const custOf=r=>{ const c=String(r.customer||'').trim(); return c && c!=='UNSPECIFIED' ? c : String(r.cngr||'').trim(); };
-      const cTf=(mks)=>{ const set=new Set(mks), m=new Map(); for(const r of rows()){ if(!set.has(r.monthKey) || prodOf(r)!=='FTL') continue; const k=custOf(r); if(!k) continue; m.set(k,(m.get(k)||0)+(+r.total||0)); } return m; };
+      /* one customer = one row: "SRF LIMITED" and "SRF LIMITED (ECONOMIC ZONE)" / units are the same account */
+      const SUFX=/^(PRIVATE|PVT|LIMITED|LTD|LLP|INDIA|CO|COMPANY|THE|M|S)$/;
+      const cNorm=c=>String(c).toUpperCase().replace(/\(.*$/,' ').replace(/[^A-Z0-9& ]/g,' ').split(/\s+/).filter(x=>x&&!SUFX.test(x)).join(' ');
+      const cTf=(mks)=>{ const set=new Set(mks), m=new Map(); for(const r of rows()){ if(!set.has(r.monthKey) || prodOf(r)!=='FTL') continue; const k=cNorm(custOf(r)); if(!k) continue; m.set(k,(m.get(k)||0)+(+r.total||0)); } return m; };
       const cp=cTf(pm), cc=cTf(cm), drops=[];
       for(const [k,v] of cp){ const d=part?(cc.get(k)||0)/cm.length - v/pm.length:(cc.get(k)||0)-v; if(d<0) drops.push([k,d]); }
       drops.sort((a,b)=>a[1]-b[1]);
-      const nm=k=>{ const w=k.replace(/\(.*?\)/g,' ').replace(/[^A-Za-z0-9& ]/g,' ').split(/\s+/).filter(Boolean)
-          .filter(x=>!/^(PRIVATE|PVT|LIMITED|LTD|LLP|INDIA|INDUSTRIES|CO|COMPANY|THE|M|S)$/i.test(x));
-        const t=(w[0]&&w[0].length<=3 ? w.slice(0,2) : w.slice(0,1)).map(x=>x.length<=3?x.toUpperCase():x[0].toUpperCase()+x.slice(1).toLowerCase()).join(' ');
+      const nm=k=>{ const w=k.split(' ').filter(x=>x!=='INDUSTRIES');
+        const t=w.slice(0,2).map(x=>x.length<=3?x.toUpperCase():x[0]+x.slice(1).toLowerCase()).join(' ');
         return t || k; };
       if(drops.length) fr.push({ area:'FTL Customers', ic:'down', st:drops.slice(0,3).map(([k,d])=>`${nm(k)} -₹${Math.round(Math.abs(d)/1e5)} L`).join(', ')+(part?' (avg/month)':'') });
       fr.push(qs(IT.gpp));
