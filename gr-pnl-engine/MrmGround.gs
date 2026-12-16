@@ -102,7 +102,14 @@ function MG_build_(headers, eachRow, extra) {
     var v = WT_n_(r[x.tf]) / 1e5, c = cust(k, name);
     if (FIRST[k] == null || mi < FIRST[k]) FIRST[k] = mi;
     c.m[mi] = (c.m[mi] || 0) + v; c.g[mi] = (c.g[mi] || 0) + 1;
-    if (!full) return;
+    if (!full) {   // archived rows: zone / branch / product only, for the lost list
+      var az = MG_zone_(x.z >= 0 ? r[x.z] : ''), ab = WT_txt_(x.br >= 0 ? r[x.br] : '') || 'UNSPECIFIED';
+      var azz = c.z[mi] || (c.z[mi] = {}); azz[az] = (azz[az] || 0) + v;
+      var abb = c.b[mi] || (c.b[mi] = {}); abb[ab] = (abb[ab] || 0) + v;
+      var aco = WT_up_(r, x.co), alt = WT_lt_(x.lt >= 0 ? r[x.lt] : ''), apr = /EXP/.test(aco) ? 'EXP' : alt === 'FTL' ? 'FTL' : 'PTL';
+      c.pr[apr] = (c.pr[apr] || 0) + v;
+      return;
+    }
     have[mi] = 1; if (mi > lastMi) lastMi = mi; if (d > last) last = d;
     var z = MG_zone_(x.z >= 0 ? r[x.z] : ''), br = WT_txt_(x.br >= 0 ? r[x.br] : '') || 'UNSPECIFIED';
     var co = WT_up_(r, x.co), lt = WT_lt_(x.lt >= 0 ? r[x.lt] : ''), pr = /EXP/.test(co) ? 'EXP' : lt === 'FTL' ? 'FTL' : 'PTL';
@@ -144,7 +151,8 @@ function MG_build_(headers, eachRow, extra) {
       var zone = MG_top_(merge(H6.map(function (m) { return c.z[m]; }))) || MG_top_(c.z[R] || {}) || '-';
       var br = MG_top_(merge(H6.map(function (m) { return c.b[m]; }))) || MG_top_(c.b[R] || {}) || '-';
       var pr = MG_top_(c.pr) || '';
-      // LOST (dashboard rule): business before, no GR in the GAP months before the planning month
+      // LOST (dashboard rule): business before, no GR in the GAP months before the planning month.
+      // "Before" includes archived half-years (complete list); zone / branch come from those rows too.
       var GAP = WT_.NBD_GAP || 6, W0 = P - GAP, bef = [], inWin = false;
       Object.keys(c.m).forEach(function (m) { m = +m; if (c.m[m] > 0.005) { if (m < W0) bef.push(m); else if (m < P) inWin = true; } });
       if (bef.length && !inWin) {
@@ -232,6 +240,10 @@ function MG_render_(model) {
     var vals = [S.cols].concat(rows);
     d.clear(); WT_fit_(d, vals.length + 1, nc);
     d.getRange(1, 1, vals.length, 1).setNumberFormat('@');
+    // text columns (month labels like Feb-26) stay text, or Sheets reads them as dates
+    for (var j = 2; j <= nc; j++) {
+      if (rows.length && rows.every(function (r) { return typeof r[j - 1] === 'string'; })) d.getRange(1, j, vals.length, 1).setNumberFormat('@');
+    }
     d.getRange(1, 1, vals.length, nc).setValues(vals);
     if (!d.isSheetHidden()) d.hideSheet();
     // visible tab
