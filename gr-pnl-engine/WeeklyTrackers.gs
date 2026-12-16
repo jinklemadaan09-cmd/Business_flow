@@ -71,7 +71,8 @@ function WT_menu_(ui) {
     .addItem('Turn off daily refresh', 'weeklyTrackersOff')
     .addSeparator()
     .addItem('Refresh Lost customers reactivated', 'lostReactivatedUpdate')
-    .addItem('Lost customers: set history file', 'lostReactivatedSetHistory');
+    .addItem('Lost customers: set history file', 'lostReactivatedSetHistory')
+    .addItem('Refresh MRM ground analysis', 'mrmGroundUpdate');
 }
 
 /** Installs the daily 9 AM refresh, then refreshes the sheets. */
@@ -135,6 +136,11 @@ function WT_run_() {
       if (lr.months.length) { LR_render_(lr); notes.push(LR_.title + ': updated'); }
       else notes.push(LR_.title + ': not enough history yet');
     } catch (err) { notes.push(LR_.title + ': FAILED (' + err.message + ')'); }
+    try {   // MRM ground analysis (MrmGround.gs)
+      var mg = MG_build_(state.headers, eachAll, extra);
+      if (mg.plans.length) { MG_render_(mg); notes.push(MG_.title + ': updated'); }
+      else notes.push(MG_.title + ': not enough history yet');
+    } catch (err) { notes.push(MG_.title + ': FAILED (' + err.message + ')'); }
     return 'Data up to ' + WT_dmy_(model.lastDay) + '. ' + notes.join(' · ');
   } finally {
     props.deleteProperty('WT_RUNNING');
