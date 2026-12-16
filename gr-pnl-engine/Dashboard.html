@@ -14638,8 +14638,54 @@ function buildDeck(opts){
       return out.map(k=>({ ic:k.v<0?'down':'up', text:k.text }));
     }
     /* FOCUS AREA · STATUS · ACTION POINT · OWNER (action + owner left blank to fill in) */
+    /* WHY engine: for a focus row, find the zone → circle → customers that drive the move between two periods */
+    const wCust=r=>{ const c=String(r.cngr==null?'':r.cngr).trim(); return c&&c!=='UNSPECIFIED'?c:String(r.customer==null?'':r.customer).trim(); };
+    const wNorm=c=>String(c).toUpperCase().replace(/\(.*$/,' ').replace(/[^A-Z0-9& ]/g,' ').split(/\s+/).filter(x=>x&&!/^(PRIVATE|PVT|LIMITED|LTD|LLP|INDIA|CO|COMPANY|THE|M|S|INDUSTRIES)$/.test(x)).join(' ');
+    const wShort=k=>k.split(' ').slice(0,2).map(x=>x.length<=3?x:x[0]+x.slice(1).toLowerCase()).join(' ');
+    const wTC=t=>String(t||'').toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/(\s+(Ro|Zone|Circle))+$/,'').replace(/\s+-\s+/g,'-').replace(/^Mp\b/,'MP').replace(/^Ncr\b/,'NCR').trim();
+    const wRs=v=>{ const a=Math.abs(v); return (v<0?'−':'+')+'₹'+(a>=1e7?(a/1e7).toFixed(2)+' Cr':(a/1e5).toFixed(0)+' L'); };
+    const PAR_LTL=r=>!isExp(r)&&prodOf(r)==='LTL';
+    const WM={ /* area → [row filter, numerator, denominator (null = flow), label, lower is better] */
+      'Total Revenue':[r=>true, r=>+r.total||0], 'PTL Revenue':[r=>prodOf(r)==='LTL', r=>+r.total||0], 'FTL Revenue':[r=>prodOf(r)==='FTL', r=>+r.total||0],
+      'Gross Profit':[r=>true, r=>(+r.total||0)-(+r.totalexpense||0)],
+      'PTL Yield':[PAR_LTL, r=>+r.total||0, r=>+r.cweight||0, 'yield'], 'Gross Yield':[PAR_LTL, r=>+r.total||0, r=>+r.cweight||0, 'yield'], 'Basic Yield':[PAR_LTL, r=>+r.freight||0, r=>+r.cweight||0, 'basic yield'],
+      'Cost per KG':[PAR_LTL, r=>+r.totalexpense||0, r=>+r.aweight||0, 'cost/kg', true],
+      'GP %':[r=>true, r=>((+r.total||0)-(+r.totalexpense||0))*100, r=>+r.total||0, 'GP%'], 'FTL GP %':[r=>prodOf(r)==='FTL', r=>((+r.total||0)-(+r.totalexpense||0))*100, r=>+r.total||0, 'GP%'] };
+    function whyOf(area, dirDown, cmp){
+      const W=WM[area]; if(!W||!cmp) return null;
+      const [pred,num,den,lab,inv]=W, cs=new Set(cmp.cur), ps=new Set(cmp.prev), nc=cmp.perM?cmp.cur.length:1, np=cmp.perM?cmp.prev.length:1;
+      const G=new Map(), get=(k)=>{ let g=G.get(k); if(!g){ g={ cn:0, cd:0, pn:0, pd:0 }; G.set(k,g); } return g; };
+      for(const r of rows()){ const c=cs.has(r.monthKey), p=!c&&ps.has(r.monthKey); if(!(c||p)||!pred(r)) continue;
+        const n=num(r), d=den?den(r):0, keys=['Z|'+wTC(oZone(r)), 'C|'+wTC(oZone(r))+'|'+wTC(r.origincircle), 'U|'+wTC(oZone(r))+'|'+wNorm(wCust(r))];
+        for(const k of keys){ const g=get(k); if(c){ g.cn+=n; g.cd+=d; } else { g.pn+=n; g.pd+=d; } } }
+      let totCd=0; for(const [k,g] of G) if(k[0]==='Z') totCd+=g.cd;
+      /* impact on the business number: flow = change in ₹ (per month); ratio = change in ratio × weight */
+      const imp=g=>{ if(!den) return g.cn/nc-g.pn/np; if(!g.cd||!g.pd||!totCd) return 0; return (g.cn/g.cd-g.pn/g.pd)*g.cd/totCd; };
+      const want=dirDown!==!!inv ? -1 : 1;   /* look for the groups that moved the same way as the row */
+      const pick=(pre,n)=>[...G.entries()].filter(([k])=>k.startsWith(pre)).map(([k,g])=>({ k:k.slice(pre.length), g, v:imp(g) })).filter(x=>x.v*want>0&&x.k&&!/Unspecified|^$/i.test(x.k)).sort((a,b)=>(b.v-a.v)*want).slice(0,n);
+      const z=pick('Z|',1)[0]; if(!z) return null;
+      const zg=z.g, minW=x=>!den||(x.g.cd>=zg.cd*0.03&&x.g.pd>=zg.pd*0.03);
+      const ci=pick('C|'+z.k+'|',3).filter(minW).slice(0,1), cu=pick('U|'+z.k+'|',8).filter(minW).slice(0,2);
+      const fv=x=>den ? (lab==='GP%' ? `${(x.g.pn/x.g.pd).toFixed(1)}→${(x.g.cn/x.g.cd).toFixed(1)}%` : `₹${(x.g.pn/x.g.pd).toFixed(2)}→${(x.g.cn/x.g.cd).toFixed(2)}`) : wRs(x.v);
+      return { zone:z.k, txt:`${z.k} ${fv(z)}`+(ci.length?` (${ci.map(c=>c.k+(den?'':' '+wRs(c.v))).join(', ')})`:''), cust:cu.map(c=>`${wShort(c.k)} ${fv(c)}`).join(', '), ci:ci.map(c=>c.k), cn:cu.map(c=>wShort(c.k)) };
+    }
     /* suggested action point for a focus row (editable in PowerPoint) */
-    function actFor(r){
+    function actFor(r, cmp){
+      const base=actBase(r), a=String(r.area||''), dn=r.ic==='down';
+      if(r.ic==='flat'||!cmp) return base;
+      let w=null; try{ w=whyOf(a, dn, cmp); }catch(e){ console.warn('why', a, e); }
+      if(!w) return base;
+      const lab=(WM[a]||[])[3]||'';
+      if(dn) return `Why: ${w.txt}${w.cust?'; '+w.cust:''}. Do: ${shortDo(a, w)}`;
+      return `Gain from: ${w.txt}${w.cust?'; '+w.cust:''}. Keep it; repeat in weak zones`;
+    }
+    const shortDo=(a,w)=>{ const where=w.ci[0]||w.zone, who=w.cn.length?w.cn.join(', '):'';
+      if(/Revenue|Gross Profit/.test(a)) return `win back ${who||'volume'} in ${where}`;
+      if(/Yield/.test(a)) return `reprice ${who||'low-rate lanes'} in ${where}`;
+      if(/Cost/.test(a)) return `load factor & vehicle cost in ${where}`;
+      if(/GP/.test(a)) return `reprice / drop loss lanes${who?' of '+who:''} in ${where}`;
+      return `fix in ${where}`; };
+    function actBase(r){
       const a=String(r.area||''), up=r.ic==='up', dn=r.ic==='down';
       if(r.ic==='flat'&&!/Cost/i.test(a)) return 'Hold the run rate; review weekly';
       if(/^Total Revenue/i.test(a)) return dn?'Recover the gap zone-wise: daily run-rate review with zone heads; push top-ask accounts (see Way Forward)':'Keep the run rate; lock next-month volumes with top accounts';
@@ -14661,7 +14707,7 @@ function buildDeck(opts){
       const body=rows.filter(Boolean).map(r=>[
         { text:r.area, options:{ bold:true, align:'left' } },
         { text:(r.ic==='up'?'▲ ':r.ic==='down'?'▼ ':'')+r.st, options:{ bold:true, align:'left', color:STC[r.ic]||'1F1F1F' } },
-        { text:r.act||actFor(r), options:{ align:'left', fontSize:Math.max(8.5,(o.fs||11)-1.5) } }, { text:r.own||'', options:{ align:'center' } }]);
+        { text:r.act||actFor(r, o.cmp), options:{ align:'left', fontSize:Math.max(7.5,(o.fs||11)-2.5) } }, { text:r.own||'', options:{ align:'center' } }]);
       s.addTable([head,...body], { x:0.45, y, w:12.43, colW:[2.3,4.0,4.33,1.8], fontFace:F, fontSize:o.fs||11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' },
         rowH:[0.3, ...Array(body.length).fill(rh)], valign:'middle', margin:0.05 });
     }
@@ -14753,7 +14799,7 @@ function buildDeck(opts){
       s.addTable([head,...body], { x:0.85, y:1.5, w:11.63, colW:[3.3,2.08,2.08,2.08,2.09], fontFace:F, fontSize:11.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.36, valign:'middle', margin:0.05 });
       focus.sort((x,y)=>(x.ic==='down'?0:1)-(y.ic==='down'?0:1) || y.sc-x.sc);
       if(!Object.keys(T).length) s.addText('No targets entered for this month — Status compares with last month. Enter targets in the download box (Targets) to compare with plan.', { x:0.85, y:3.78, w:11.63, h:0.28, fontFace:F, fontSize:10, italic:true, color:NAVY, margin:0, isTextBox:true });
-      focusTable(s, 4.1, focus.slice(0,5), { rh:0.5, fs:12 });
+      focusTable(s, 4.1, focus.slice(0,5), { rh:0.5, fs:12, cmp:{ cur:[month], prev:[LM] } });
     })();
 
     /* ---------- 3) BUSINESS TRENDS — LAST 6 MONTHS ---------- */
@@ -14772,7 +14818,7 @@ function buildDeck(opts){
       const ch=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.gpp];
       chartRow(s, ch, 4.1, 1.5, (it,x,y,w,h)=>miniChart(s, Object.assign({}, it, { u:it.sub?`${it.u} - ${it.sub}`:it.u }), x, y, w, h, lab6, [{ name:it.l, values:ms6.map(m=>itVal(it,[m])) }], [NAVY], { gap:45, cfs:7.5, dfs:7.5 }));
       const fr=[IT.tf,IT.ptl,IT.ftl,IT.py].map(it=>Object.assign({ area:it.l }, trendStatus(ms6.map(m=>itVal(it,[m])), money(it), { abs:it.ratio })));
-      focusTable(s, 5.72, fr, { rh:0.3, fs:10 });
+      focusTable(s, 5.72, fr, { rh:0.3, fs:10, cmp:{ cur:[month], prev:[LM] } });
     })();
 
     /* ---------- 4) BUSINESS ANALYSIS — PREVIOUS QUARTER VS CURRENT QUARTER ---------- */
@@ -14808,7 +14854,7 @@ function buildDeck(opts){
         return t || k; };
       if(drops.length) fr.push({ area:'FTL Customers', ic:'down', st:drops.slice(0,3).map(([k,d])=>`${nm(k)} -₹${Math.round(Math.abs(d)/1e5)} L`).join(', ')+(part?' (avg/month)':'') });
       fr.push(qs(IT.gpp));
-      focusTable(s, 4.85, fr, { rh:0.4, fs:11 });
+      focusTable(s, 4.85, fr, { rh:0.4, fs:11, cmp:{ cur:cm, prev:pm, perM:part } });
     })();
 
     /* ---------- 5) GP TREND — LAST 6 MONTHS ---------- */
@@ -14832,7 +14878,7 @@ function buildDeck(opts){
       focusTable(s, 5.6, [
         Object.assign({ area:'Gross Profit' }, trendStatus(gp, v=>'₹'+v.toFixed(2)+' Cr')),
         dips.length ? { area:'GP Volatility', ic:'down', st:'Dips in '+dips.map(([v,i])=>`${MS[+ms6[i].slice(5,7)-1]} (${sgn(v,1,'%')})`).join(', ') } : { area:'GP Volatility', ic:'up', st:'No month-on-month dip in the last 6 months' },
-        fA&&ok(fA.gpp) ? { area:'FTL GP %', ic:fP&&ok(fP.gpp)?(fA.gpp>=fP.gpp?'up':'down'):'flat', st:`${f1p(fA.gpp)} in ${mShort(month)}`+(fP&&ok(fP.gpp)?` (${sgn(fA.gpp-fP.gpp,1,' pts')} vs ${mShort(LM)})`:'') } : null ], { rh:0.4, fs:11 });
+        fA&&ok(fA.gpp) ? { area:'FTL GP %', ic:fP&&ok(fP.gpp)?(fA.gpp>=fP.gpp?'up':'down'):'flat', st:`${f1p(fA.gpp)} in ${mShort(month)}`+(fP&&ok(fP.gpp)?` (${sgn(fA.gpp-fP.gpp,1,' pts')} vs ${mShort(LM)})`:'') } : null ], { rh:0.4, fs:11, cmp:{ cur:[month], prev:[LM] } });
     })();
 
     /* ---------- 6) YIELD V/S CPK — LAST 6 MONTHS — PTL (Parivahan) ---------- */
@@ -14867,7 +14913,7 @@ function buildDeck(opts){
         Object.assign({ area:'Gross Yield' }, moveStatus(gy[n-1],gy[n],v=>rk(v)+'/kg',{ abs:true })),
         Object.assign({ area:'Basic Yield' }, moveStatus(by[n-1],by[n],v=>rk(v)+'/kg',{ abs:true })),
         Object.assign({ area:'Cost per KG' }, moveStatus(ck[n-1],ck[n],v=>rk(v)+'/kg',{ abs:true, inv:true })),
-        hiZ ? { area:`${zShort(hiZ[0])} Cost`, ic:'down', st:`${rk(hiZ[1].ck)}/kg, highest booking zone (PTL)` } : null ], { rh:0.3, fs:10.5 });
+        hiZ ? { area:`${zShort(hiZ[0])} Cost`, ic:'down', st:`${rk(hiZ[1].ck)}/kg, highest booking zone (PTL)` } : null ], { rh:0.3, fs:10.5, cmp:{ cur:[month], prev:[LM] } });
     })();
 
     /* ---------- 7) BOOKING ZONE WISE – PRODUCT WISE ---------- */
