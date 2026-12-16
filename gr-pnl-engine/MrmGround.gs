@@ -198,7 +198,7 @@ function MG_build_(headers, eachRow, extra) {
 var MG_SPEC_ = {
   lost: { title: 'Lost customer retention', sort: 'I desc',
     cols: ['Planning month', 'Status', 'Zone', 'Branch', 'Consignor', 'Product', 'Last booked', 'Rs that month (L)', 'Avg Rs / month when active (L)', 'Months active', 'Planning month so far (Rs L)', 'Reason (after call)', 'Owner'],
-    num: [8, 9, 10, 11], note: 'Lost = business before, but no GR in the ' + (WT_.NBD_GAP || 6) + ' months before the planning month (dashboard NBD gap). CAME BACK = lost at the start of the planning month and booked in it. Avg = average of the months with business before.' },
+    num: [8, 9, 10, 11], note: 'Lost = business before, but no GR in the ' + ((typeof WT_ !== 'undefined' && WT_.NBD_GAP) || 6) + ' months before the planning month (dashboard NBD gap). CAME BACK = lost at the start of the planning month and booked in it. Avg = average of the months with business before.' },
   share: { title: 'Share loss: customers still booking but less', sort: 'G desc',
     cols: ['Planning month', 'Zone', 'Branch', 'Consignor', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', '6M avg GRs', 'Report month GRs', 'Stopped lanes (Rs L/month)', 'Lanes stopped (Rs L/month before)'],
     num: [5, 6, 7, 8, 9, 10], note: 'Booked in 4+ of the 6 months, avg >= Rs 1 L/month, report month still booking but below 70% of the average. Lanes stopped = destinations worth Rs 0.25 L/month or more before, nil in the report month.' },
