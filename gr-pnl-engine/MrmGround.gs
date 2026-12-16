@@ -4,9 +4,8 @@
  * "MRM ground analysis" Google Sheet, from the same master data the dashboard reads (engine JSON).
  * The same four lists as the ground-level MRM slides, plus Consignee leads (sheet only):
  *
- *   Lost customers     regular consignor (booked in 3+ of the 6 months before the report month, avg >= Rs 1 L/month)
- *                      with nil in the report month and nil so far in the planning month = LOST;
- *                      report month below 40% of the 6-month average = DROPPING.
+ *   Lost customers     dashboard rule: business before, no GR in the NBD gap (6) months before the planning month;
+ *                      CAME BACK = such a customer who booked in the planning month.
  *   Share loss         booked in 4+ of the 6 months, avg >= Rs 1 L, report month still booking but below 70% of avg,
  *                      with the destinations that stopped.
  *   New not repeating  first booking ever in the 3 months before the report month, nothing in the report month,
@@ -145,13 +144,14 @@ function MG_build_(headers, eachRow, extra) {
       var zone = MG_top_(merge(H6.map(function (m) { return c.z[m]; }))) || MG_top_(c.z[R] || {}) || '-';
       var br = MG_top_(merge(H6.map(function (m) { return c.b[m]; }))) || MG_top_(c.b[R] || {}) || '-';
       var pr = MG_top_(c.pr) || '';
-      // LOST / DROPPING
-      if (act >= 3 && avg >= 1) {
-        var st = rm < 0.01 && pm < 0.01 ? 'LOST' : rm < avg * 0.4 ? 'DROPPING' : '';
-        if (st) {
-          var lb = ''; for (var m2 = R; m2 >= H6[0]; m2--) if ((c.m[m2] || 0) > 0.005) { lb = MG_lab_(m2); break; }
-          out.lost.push([PL, st, zone, br, c.name, pr, MG_r2_(avg), MG_r2_(c.m[R - 3] || 0), MG_r2_(c.m[R - 2] || 0), MG_r2_(c.m[R - 1] || 0), MG_r2_(rm), MG_r2_(pm), lb, MG_r2_(avg - rm), '', '']);
-        }
+      // LOST (dashboard rule): business before, no GR in the GAP months before the planning month
+      var GAP = WT_.NBD_GAP || 6, W0 = P - GAP, bef = [], inWin = false;
+      Object.keys(c.m).forEach(function (m) { m = +m; if (c.m[m] > 0.005) { if (m < W0) bef.push(m); else if (m < P) inWin = true; } });
+      if (bef.length && !inWin) {
+        bef.sort(function (x, y) { return x - y; });
+        var lm = bef[bef.length - 1], aAvg = sum(bef, function (m) { return c.m[m]; }) / bef.length;
+        var lz = MG_top_(merge(bef.map(function (m) { return c.z[m]; }))) || '-', lbr = MG_top_(merge(bef.map(function (m) { return c.b[m]; }))) || '-';
+        out.lost.push([PL, pm > 0.005 ? 'CAME BACK' : 'LOST', lz, lbr, c.name, pr, MG_lab_(lm), MG_r2_(c.m[lm]), MG_r2_(aAvg), bef.length, MG_r2_(pm), '', '']);
       }
       // SHARE LOSS
       if (act >= 4 && avg >= 1 && rm >= 0.01 && rm < avg * 0.7) {
@@ -168,7 +168,7 @@ function MG_build_(headers, eachRow, extra) {
     });
     // BRANCH HEALTH
     var lostBy = {};
-    out.lost.forEach(function (x) { if (x[0] === PL && x[1] === 'LOST') { var b = lostBy[x[3]] || (lostBy[x[3]] = { n: 0, v: 0 }); b.n++; b.v += x[6]; } });
+    out.lost.forEach(function (x) { if (x[0] === PL && x[1] === 'LOST' && x[9] >= 3 && x[8] >= 1) { var b = lostBy[x[3]] || (lostBy[x[3]] = { n: 0, v: 0 }); b.n++; b.v += x[8]; } });
     var newBy = {}; Object.keys(C).forEach(function (k) { if (FIRST[k] === R) { var b = MG_top_(C[k].b[R] || {}); if (b) newBy[b] = (newBy[b] || 0) + 1; } });
     Object.keys(B).forEach(function (bn) {
       var b = B[bn], vH = sum(H6, function (m) { return b.m[m] || 0; }) / 6; if (vH < 5) return;
@@ -196,9 +196,9 @@ function MG_build_(headers, eachRow, extra) {
 /* ================================ sheet ================================ */
 
 var MG_SPEC_ = {
-  lost: { title: 'Lost customer retention', sort: 'N desc',
-    cols: ['Planning month', 'Status', 'Zone', 'Branch', 'Consignor', 'Product', '6M avg (Rs L)', 'Month -3 (Rs L)', 'Month -2 (Rs L)', 'Month -1 (Rs L)', 'Report month (Rs L)', 'Planning month so far (Rs L)', 'Last booked', 'Short vs avg (Rs L/month)', 'Reason (after call)', 'Owner'],
-    num: [7, 8, 9, 10, 11, 12, 14], note: 'Regular = booked in 3+ of the 6 months before the report month, avg >= Rs 1 L/month. LOST = nil in the report month and nil so far in the planning month. DROPPING = report month below 40% of the average.' },
+  lost: { title: 'Lost customer retention', sort: 'I desc',
+    cols: ['Planning month', 'Status', 'Zone', 'Branch', 'Consignor', 'Product', 'Last booked', 'Rs that month (L)', 'Avg Rs / month when active (L)', 'Months active', 'Planning month so far (Rs L)', 'Reason (after call)', 'Owner'],
+    num: [8, 9, 10, 11], note: 'Lost = business before, but no GR in the ' + (WT_.NBD_GAP || 6) + ' months before the planning month (dashboard NBD gap). CAME BACK = lost at the start of the planning month and booked in it. Avg = average of the months with business before.' },
   share: { title: 'Share loss: customers still booking but less', sort: 'G desc',
     cols: ['Planning month', 'Zone', 'Branch', 'Consignor', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', '6M avg GRs', 'Report month GRs', 'Stopped lanes (Rs L/month)', 'Lanes stopped (Rs L/month before)'],
     num: [5, 6, 7, 8, 9, 10], note: 'Booked in 4+ of the 6 months, avg >= Rs 1 L/month, report month still booking but below 70% of the average. Lanes stopped = destinations worth Rs 0.25 L/month or more before, nil in the report month.' },
