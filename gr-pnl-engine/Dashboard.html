@@ -15296,8 +15296,8 @@ function ensureUi(){
     <div class="mb">
       <div class="row"><label class="l" for="mrmMonth">Report month</label><select id="mrmMonth"></select><span class="muted" id="mrmCmp"></span></div>
       <div class="row"><label class="l">PPT theme</label><span class="mrm-theme" id="mrmTheme"><button type="button" data-t="ours">Current</button><button type="button" data-t="sugam">Sugam MRM</button></span></div>
-      <div class="row"><label class="l">Opening slides</label><label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="mrmOpening"> Start the deck with the monthly MRM slides <span class="muted">(Key Parameters, Target vs Achievement, trends, zone slides, Way Forward)</span></label></div>
-      <div class="row" style="align-items:flex-start"><label class="l" style="padding-top:4px">Sections in the deck</label><div style="flex:1;min-width:280px"><div class="mrm-secs" id="mrmSecs"></div><div class="muted" style="margin-top:4px">Each ticked section gets its own set of slides, in this order. Saved in this browser.</div></div></div>
+      <div class="row" style="display:none"><label class="l">Opening slides</label><label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="mrmOpening"> Start the deck with the monthly MRM slides <span class="muted">(Key Parameters, Target vs Achievement, trends, zone slides, Way Forward)</span></label></div>
+      <div class="row" style="display:none"><label class="l" style="padding-top:4px">Sections in the deck</label><div style="flex:1;min-width:280px"><div class="mrm-secs" id="mrmSecs"></div><div class="muted" style="margin-top:4px">Each ticked section gets its own set of slides, in this order. Saved in this browser.</div></div></div>
       <div class="row" id="mrmSgRow"><label class="l" for="mrmBiz">Business name</label><input type="text" id="mrmBiz" placeholder="Sugam Group" class="mrm-txt">
         <label class="l" for="mrmBy" style="min-width:auto">Presented by</label><input type="text" id="mrmBy" placeholder="optional" class="mrm-txt"></div>
       <div class="box">
@@ -15547,12 +15547,12 @@ async function download(){
     const PUm = lsGet(PUSH_KEY,{})[mk]||null;
     drawTill(false);
     const TH0 = lsGet(THEME_KEY,{ theme:'ours' });
-    const ids = Array.isArray(TH0.secs) ? TH0.secs : [];   // default: monthly MRM (opening) slides only
+    const ids = [];   // MRM = the monthly slides only (the old section slides are no longer offered)
     const secs = MRM_SECTIONS.filter(x=>ids.includes(x.id));
     const SFX = (secs.length<MRM_SECTIONS.length ? '_S'+secs.map(x=>x.id).join('') : '')+(TH0.theme==='sugam'?'_Sugam':'');
     const isExp = makeIsExp(expRule());
     let pres=null; const problems=[];
-    const OPEN = TH0.opening!==false;
+    const OPEN = true;
     try{
       if (OPEN){
         SCOPE='ALL'; SEGF='ALL'; SEG_FN=isExp; tillCache={ src:null, n:'', out:null };

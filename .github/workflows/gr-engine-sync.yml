@@ -96,8 +96,10 @@ jobs:
         working-directory: ${{ runner.temp }}/live
         run: |
           NOTE="GitHub $(echo $GITHUB_SHA | cut -c1-7)"
-          VER=$(clasp create-version "$NOTE" 2>&1 | grep -o '[0-9]\+' | tail -1)
-          if [ -z "$VER" ]; then echo "::error::Could not create a new Apps Script version"; exit 1; fi
+          OUT=$(clasp create-version "$NOTE" 2>&1) || true; echo "$OUT"
+          # read the number only from "Created version N"; an error text (e.g. the 200-version limit) must not be taken as a version
+          VER=$(echo "$OUT" | grep -io 'created version [0-9]\+' | grep -o '[0-9]\+' | tail -1)
+          if [ -z "$VER" ]; then echo "::error::Could not create a new Apps Script version, so the dashboard link was NOT updated. Apps Script keeps at most 200 versions: open the engine sheet > Extensions > Apps Script > Project History > Bulk delete versions, delete old ones, then run this workflow again."; exit 1; fi
           LIST=$(clasp list-deployments 2>&1); echo "$LIST"
           IDS=$(echo "$LIST" | grep -v '@HEAD' | grep -o 'AKfy[A-Za-z0-9_-]*' | sort -u)
           if [ -z "$IDS" ]; then echo "::warning::No published deployment found; version $VER created only."; exit 0; fi
