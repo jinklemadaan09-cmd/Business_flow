@@ -14637,28 +14637,6 @@ function buildDeck(opts){
         { x:x+0.22, y:y+h-0.3, w:w-0.3, h:0.24, fontFace:F, fontSize:o.big?11:9.5, margin:0, isTextBox:true });
     }
     const aM=(seg,prod,m)=>A(seg,prod,m);
-    /* target file (PAN INDIA Final Target, month tab) — zone / circle / country targets in ₹ Lakh */
-    const TFD=opts.tfile||null;
-    const DIM=dimOf(month), lastD=Math.min(DIM, TILL||lastDayOf(month)||DIM), frac=lastD/DIM, partM=frac<1;
-    const nZ=z=>{ const k=String(z||'').toUpperCase().replace(/\bTOTAL\b|\bRO\b|\bZONE\b/g,'').replace(/[^A-Z]/g,''); return k==='GUJARAT'?'GUJARATWEST':k; };
-    const C_ALIAS={ GUJARATADI:'NORTHGUJARAT', RESTOFGUJARAT:'NORTHGUJARAT', AHMEDABADHUB:'NORTHGUJARAT', WESTBENGALKOL:'WESTBENGAL', WESTBENGALSLG:'WESTBENGAL', JHARKHAND:'PATNA', DELHINCR:'NCROFFICE' };
-    const nC=c=>{ const k=String(c||'').toUpperCase().replace(/\bCIRCLE\b/g,'').replace(/[^A-Z]/g,''); return C_ALIAS[k]||k; };
-    const tCaseN=t=>String(t||'').replace(/\s+CIRCLE$/i,'').replace(/\s+ZONE(\s+TOTAL)?$/i,'').toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\bNcr\b/,'NCR').replace(/\bMp\b/,'MP').replace(/\bNe\b/,'NE');
-    const CZ=new Map(((TFD&&TFD.circles)||[]).map(c=>[nC(c.name), nZ(c.zone)]));
-    const tZoneOf=r=>CZ.get(nC(r.origincircle))||nZ(oZone(r));
-    const L0=v=>ok(v)?Math.round(v).toLocaleString('en-IN'):'—';
-    const pctTxt=v=>ok(v)?Math.round(v)+'%':'—';
-    const paceCol=v=>!ok(v)?'1F1F1F':v>=95?OK:v>=80?AMB:RED;
-    /* destination country: VIA BORDER first (Bangladesh / Bhutan crossings), then Raxaul · Jogbani · Sunauli = Nepal, then destination zone */
-    const VIA=viaMap();
-    const BD_RX=/PETRAPOLE|MAHADIPUR|BENAPOLE|HILI|CHANGRABANDHA|FULBARI|DAWKI|SUTARKANDI|AKHAURA|AGARTALA|GHOJADANGA|GOJADANGA|TAMABIL|BURIMARI|BANGLADESH/i;
-    const BT_RX=/JAIGAON|HATISAR|CHAMURCHI|DARANGA|PATHSALA|PHUENTSHOLING|GELEPHU|SAMDRUP|BHUTAN/i;
-    const NP_RX=/RAXAUL|JOGBANI|SUNAULI/i;
-    const ctryOf=r=>{ const v=VIA?String(VIA.get(gKey(r.grno))||''):''; if(BD_RX.test(v)) return 'BANGLADESH'; if(BT_RX.test(v)) return 'BHUTAN';
-      const z=dZ(r); if(/NEPAL/.test(z)||NP_RX.test(v)||NP_RX.test(String(r.destname||''))||NP_RX.test(String(r.deliverypoint||''))) return 'NEPAL';
-      if(/NORTH\s*EAST/.test(z)) return 'NE'; if(/EAST/.test(z)) return 'EAST'; return 'ROI'; };
-    const CO=[['NEPAL','Nepal'],['BHUTAN','Bhutan'],['BANGLADESH','Bangladesh'],['EAST','East (India)'],['NE','North East (India)'],['ROI','ROI (India)']];
-    const TF_IX={ NEPAL:0, BANGLADESH:1, BHUTAN:2, NE:3, EAST:4, ROI:5 };   // column order in the target file
     const series=(seg,prod,k,conv)=>ms6.map(m=>{ const a=aM(seg,prod,m); return a&&ok(a[k])?(conv?conv(a[k]):a[k]):null; });
     const SUBALL='FTL + PTL  ·  PARIVAHAN + EXPRESS';
 
@@ -14691,8 +14669,7 @@ function buildDeck(opts){
       ftl:{ l:'FTL Revenue', u:'₹ Cr', seg:'ALL', prod:'FTL', k:'tf', conv:v=>v/CR, fmt:f2, fc:'0.00', flow:true, tgk:'ftlTf' },
       py:{ l:'PTL Yield', u:'₹/kg', seg:'PAR', prod:'LTL', k:'gy', conv:id, fmt:f2, fc:'0.00', ratio:true, tgk:'ptlGy', sub:'PARIVAHAN' },
       ey:{ l:'Express Yield', u:'₹/kg', seg:'EXP', prod:'LTL', k:'gy', conv:id, fmt:f2, fc:'0.00', ratio:true },
-      gpp:{ l:'GP %', u:'%', seg:'ALL', prod:'ALL', k:'gpp', conv:id, fmt:f1p, fc:'0.0"%"', ratio:true, pts:true, tgk:'gpp', sub:'OVERALL' },
-      gp:{ l:'Gross Profit', u:'₹ Cr', seg:'ALL', prod:'ALL', k:'gp', conv:v=>v/CR, fmt:f2, fc:'0.00', flow:true } };
+      gpp:{ l:'GP %', u:'%', seg:'ALL', prod:'ALL', k:'gpp', conv:id, fmt:f1p, fc:'0.0"%"', ratio:true, pts:true, tgk:'gpp', sub:'OVERALL' } };
     const lblO=it=>it.u==='%'?(it.sub?`${it.l} (${it.sub})`:it.l):`${it.l} (${it.u})`;
     const money=it=>v=>ok(v)?(it.u==='₹ Cr'?'₹'+v.toFixed(2)+' Cr':it.u==='₹/kg'?'₹'+v.toFixed(2)+'/kg':it.fmt(v)):'—';
     const T=(targets||{}).ALL||{};
@@ -14723,51 +14700,10 @@ function buildDeck(opts){
       focusTable(s, 4.1, focus.slice(0,5), { rh:0.5, fs:12 });
     })();
 
-    /* ---------- 2b) ZONE & CIRCLE WISE TARGET VS ACHIEVEMENT (target file) ---------- */
-    (function(){
-      const s=oS('ZONE & CIRCLE WISE TARGET VS ACHIEVEMENT', `FTL + LTL  ·  PARIVAHAN + EXPRESS  ·  ₹ Lakh  ·  ${mShort(month)}${partM?`  ·  data till ${lastD} ${MS[+month.slice(5,7)-1]} (${lastD} of ${DIM} days)`:''}`);
-      if(!TFD || !(TFD.circles||[]).length){
-        s.addText('No target file for this month. In the MRM download box → Targets, upload the PAN INDIA Final Target file to fill this slide.', { x:0.45, y:2.2, w:12.43, h:0.6, fontFace:F, fontSize:14, bold:true, color:RED, align:'center', isTextBox:true });
-        return; }
-      const aC=groupMonth(month, r=>nC(r.origincircle)), aZ=groupMonth(month, r=>tZoneOf(r));
-      const act=(m,k)=>{ const a=m.get(k); return a?a.tf/1e5:0; };
-      const zMapT=new Map(); for(const c of TFD.circles){ const k=nZ(c.zone); const z=zMapT.get(k)||{ name:tCaseN(c.zone), tgt:0 }; z.tgt+=c.tgt; zMapT.set(k,z); }
-      const calc=(tgt,a)=>{ const ach=tgt?a/tgt*100:null, pace=tgt?a/(tgt*frac)*100:null, land=a/frac; return { tgt, a, ach, pace, land, gap:land-tgt }; };
-      const zr=[...zMapT.entries()].map(([k,z])=>Object.assign({ name:z.name }, calc(z.tgt, act(aZ,k)))).sort((x,y)=>y.tgt-x.tgt);
-      const tot=calc(zr.reduce((t,z)=>t+z.tgt,0), zr.reduce((t,z)=>t+z.a,0));
-      const cr=TFD.circles.map(c=>Object.assign({ name:tCaseN(c.name), zone:tCaseN(c.zone) }, calc(c.tgt, act(aC,nC(c.name))))).filter(c=>c.tgt>0).sort((x,y)=>x.gap-y.gap);
-      const C=(t,o)=>({ text:t, options:Object.assign({ align:'center' }, o||{}) });
-      const gapTxt=g=>g>=0?'ahead':L0(-g);
-      const zh=['ZONE','TARGET','ACTUAL','ACH %'].concat(partM?['PACE %','LANDING']:[]).concat([partM?'SHORT AT CURRENT RATE':'GAP']).map(t=>H1(t,{ fontSize:9 }));
-      const zl=(z,st)=>[C(z.name,Object.assign({ bold:true, align:'left' },st||{})), C(L0(z.tgt),st), C(L0(z.a),Object.assign({ bold:true },st||{})), C(pctTxt(z.ach),Object.assign({ bold:true, color:partM?'1F1F1F':paceCol(z.ach) },st||{}))]
-        .concat(partM?[C(pctTxt(z.pace),Object.assign({ bold:true, color:paceCol(z.pace) },st||{})), C(L0(z.land),st)]:[])
-        .concat([C(partM?gapTxt(z.gap):(z.a-z.tgt>=0?'+':'')+L0(z.a-z.tgt),Object.assign({ bold:true, color:(partM?z.gap:z.a-z.tgt)>=0?OK:RED },st||{}))]);
-      const totSt={ bold:true, fill:{ color:TOT } };
-      const zw=partM?[1.6,0.8,0.8,0.65,0.7,0.8,0.85]:[2.0,1.05,1.05,0.95,1.15];
-      s.addTable([zh,...zr.map(z=>zl(z)),zl(Object.assign({},tot,{ name:'TOTAL' }),totSt)], { x:0.45, y:1.4, w:6.2, colW:zw, fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.32, valign:'middle', margin:0.03 });
-      const ch=['CIRCLE','TARGET','ACTUAL',partM?'PACE %':'ACH %',partM?'SHORT AT CURRENT RATE':'GAP'].map(t=>H1(t,{ fontSize:9 }));
-      const cl=c=>[{ text:[{ text:c.name, options:{ bold:true } },{ text:'  '+c.zone, options:{ color:'7A869A', fontSize:8 } }], options:{ align:'left' } }, C(L0(c.tgt)), C(L0(c.a)),
-        C(pctTxt(partM?c.pace:c.ach),{ bold:true, color:paceCol(partM?c.pace:c.ach) }), C(partM?gapTxt(c.gap):(c.a-c.tgt>=0?'+':'')+L0(c.a-c.tgt),{ bold:true, color:(partM?c.gap:c.a-c.tgt)>=0?OK:RED })];
-      const crs=cr.slice(0,22);
-      s.addTable([ch,...crs.map(cl)], { x:6.85, y:1.4, w:6.03, colW:[2.35,0.85,0.85,0.85,1.13], fontFace:F, fontSize:9.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.3, 5.6/(crs.length+1)), valign:'middle', margin:0.03 });
-      /* crux under the zone table */
-      const y0=1.4+0.32*(zr.length+2)+0.2, L=[];
-      const due=tot.tgt*frac;
-      L.push({ ic:tot.a>=due?'up':'down', text: partM ? `Actual ₹${L0(tot.a)} L vs ₹${L0(due)} L due till ${lastD} ${MS[+month.slice(5,7)-1]} (${pctTxt(tot.pace)} of pace); landing ~₹${(tot.land/100).toFixed(2)} Cr vs ₹${(tot.tgt/100).toFixed(2)} Cr` : `Actual ₹${L0(tot.a)} L vs target ₹${L0(tot.tgt)} L (${pctTxt(tot.ach)})` });
-      zr.filter(z=>(partM?z.gap:z.a-z.tgt)<0).sort((x,y)=>(partM?x.gap-y.gap:(x.a-x.tgt)-(y.a-y.tgt))).slice(0,2).forEach(z=>L.push({ ic:'down', text:`${z.name}: ${pctTxt(partM?z.pace:z.ach)} ${partM?'of pace':'of target'}, short ₹${L0(-(partM?z.gap:z.a-z.tgt))} L` }));
-      const best=zr.filter(z=>z.tgt>0).sort((x,y)=>(y.pace||0)-(x.pace||0))[0]; if(best) L.push({ ic:'up', text:`Best: ${best.name} at ${pctTxt(partM?best.pace:best.ach)}` });
-      if(partM) L.push({ ic:'dot', text:`Pace = actual ÷ (target × ${lastD}/${DIM} days). Landing = actual at the same daily rate for the full month.` });
-      const h=Math.max(1.2, 7.2-y0);
-      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x:0.45, y:y0, w:6.2, h, rectRadius:0.08, fill:{ color:NAVY }, line:{ color:NAVY, width:0 } });
-      s.addText('KEY CRUX', { x:0.65, y:y0+0.07, w:5.8, h:0.26, fontFace:F, fontSize:11.5, bold:true, color:'F5A21B', margin:0, isTextBox:true });
-      s.addText(L.flatMap((k,i)=>{ const ic=ICO[k.ic]||ICO.dot; return [{ text:ic[0], options:{ bold:true, color:ic[1] } },{ text:k.text, options:{ color:'FFFFFF', breakLine:i<L.length-1 } }]; }),
-        { x:0.65, y:y0+0.36, w:5.8, h:h-0.42, fontFace:F, fontSize:10.5, valign:'top', margin:0, paraSpaceAfter:3, isTextBox:true });
-    })();
-
     /* ---------- 3) BUSINESS TRENDS — LAST 6 MONTHS ---------- */
     (function(){
-      const s=oS('BUSINESS & GP TRENDS — LAST 6 MONTHS', `${SUBALL}  ·  ${lab6[0]} to ${lab6[5]}`);
-      const list=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.ey,IT.gp,IT.gpp];
+      const s=oS('BUSINESS TRENDS — LAST 6 MONTHS', `${SUBALL}  ·  ${lab6[0]} to ${lab6[5]}`);
+      const list=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.ey,IT.gpp];
       const prevM=mkAdd(ms6[0],-1);
       const body=list.map(it=>{
         const v=ms6.map(m=>itVal(it,[m])), g=ms6.map((m,i)=>chg(it, v[i], i?v[i-1]:itVal(it,[prevM])));
@@ -14776,15 +14712,15 @@ function buildDeck(opts){
             options:{ align:'center', valign:'middle' } })) ];
       });
       s.addTable([[H1('PARAMETERS'),...lab6.map(l=>H1(l))],...body], { x:0.45, y:1.38, w:12.43, colW:[2.53,...Array(6).fill(1.65)], fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' },
-        rowH:[0.28,...Array(list.length).fill(0.34)], valign:'middle', margin:0.03 });
-      const ch=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.gp,IT.gpp];
+        rowH:[0.28,...Array(list.length).fill(0.39)], valign:'middle', margin:0.03 });
+      const ch=[IT.tf,IT.ptl,IT.ftl,IT.py,IT.gpp];
       chartRow(s, ch, 4.1, 1.5, (it,x,y,w,h)=>miniChart(s, Object.assign({}, it, { u:it.sub?`${it.u} - ${it.sub}`:it.u }), x, y, w, h, lab6, [{ name:it.l, values:ms6.map(m=>itVal(it,[m])) }], [NAVY], { gap:45, cfs:7.5, dfs:7.5 }));
-      const fr=[IT.tf,IT.ptl,IT.ftl,IT.gp].map(it=>Object.assign({ area:it.l }, trendStatus(ms6.map(m=>itVal(it,[m])), money(it), { abs:it.ratio })));
+      const fr=[IT.tf,IT.ptl,IT.ftl,IT.py].map(it=>Object.assign({ area:it.l }, trendStatus(ms6.map(m=>itVal(it,[m])), money(it), { abs:it.ratio })));
       focusTable(s, 5.72, fr, { rh:0.3, fs:10 });
     })();
 
-    /* ---------- 4) BUSINESS ANALYSIS — PREVIOUS QUARTER VS CURRENT QUARTER (quarter-end months only: Jun, Sep, Dec, Mar) ---------- */
-    if(+month.slice(5,7)%3===0) (function(){
+    /* ---------- 4) BUSINESS ANALYSIS — PREVIOUS QUARTER VS CURRENT QUARTER ---------- */
+    (function(){
       const qi=((+month.slice(5,7)-4)%12+12)%12/3|0, first=mkAdd(fyStart+'-04', qi*3);
       const cm=[]; for(let m=first; m<=month; m=mkAdd(m,1)) cm.push(m);
       const pf=mkAdd(first,-3), pm=[pf, mkAdd(pf,1), mkAdd(pf,2)];
@@ -14812,6 +14748,30 @@ function buildDeck(opts){
       if(drops.length) fr.push({ area:'FTL Customers', ic:'down', st:drops.slice(0,3).map(([k,d])=>`${nm(k)} -₹${Math.round(Math.abs(d)/1e5)} L`).join(', ')+(part?' (avg/month)':'') });
       fr.push(qs(IT.gpp));
       focusTable(s, 4.85, fr, { rh:0.4, fs:11 });
+    })();
+
+    /* ---------- 5) GP TREND — LAST 6 MONTHS ---------- */
+    (function(){
+      const s=oS('GP TREND — LAST 6 MONTHS', `${SUBALL}  ·  ${lab6[0]} to ${lab6[5]}`);
+      const gp=series('ALL','ALL','gp',v=>v/CR), gpp=series('ALL','ALL','gpp'), gpPar=series('PAR','ALL','gp',v=>v/CR), gpExp=series('EXP','ALL','gp',v=>v/CR);
+      const prevGp=(aM('ALL','ALL',mkAdd(ms6[0],-1))||{}).gp;
+      const gr=gp.map((v,i)=>pctChg(v, i?gp[i-1]:(ok(prevGp)?prevGp/CR:null)));
+      card(s,0.39,1.4,12.55,2.3);
+      s.addChart(pres.charts.BAR, [{ name:'Gross Profit', labels:lab6, values:gp.map(v=>ok(v)?+v.toFixed(2):0) }], { x:0.45, y:1.45, w:12.43, h:2.2, barDir:'col', barGapWidthPct:70, chartColors:[PERI],
+        showValue:true, dataLabelPosition:'outEnd', dataLabelFontSize:10, dataLabelFontBold:true, dataLabelFontFace:F, dataLabelFormatCode:'0.00;-0.00;;', dataLabelColor:'1F1F1F',
+        catAxisLabelFontFace:F, catAxisLabelFontSize:10, catAxisLabelColor:'1F1F1F', valAxisLabelFontFace:F, valAxisLabelFontSize:9, valAxisLabelColor:'666666', valAxisMinVal:0,
+        valAxisTitle:'₹ Cr', showValAxisTitle:true, valAxisTitleFontSize:9, valAxisTitleColor:'666666', valGridLine:{ color:'E0E0E0', size:0.5 }, catGridLine:{ style:'none' }, showLegend:false });
+      const R=(l,arr,f,colr)=>[{ text:l, options:{ bold:true, align:'left' } }, ...arr.map((v,i)=>({ text:f(v,i), options:{ align:'center', bold:!!colr, color:colr?gColor(v):'1F1F1F' } }))];
+      s.addTable([[H1('₹ Cr'),...lab6.map(l=>H1(l))],
+        R('Gross Profit – OVERALL', gp, v=>f2(v)), R('GP % - OVERALL', gpp, v=>f1p(v)), R('GP Growth (MoM)', gr, (v,i)=>i?sgn(v,1,'%'):'—', true),
+        R('Gross Profit – Parivahan', gpPar, v=>f2(v)), R('Gross Profit – Express', gpExp, v=>f2(v))],
+        { x:0.45, y:3.82, w:12.43, colW:[2.53,...Array(6).fill(1.65)], fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.28, valign:'middle', margin:0.04 });
+      const dips=gr.map((v,i)=>[v,i]).filter(([v,i])=>i&&ok(v)&&v<0);
+      const fA=aM('ALL','FTL',month), fP=aM('ALL','FTL',LM);
+      focusTable(s, 5.6, [
+        Object.assign({ area:'Gross Profit' }, trendStatus(gp, v=>'₹'+v.toFixed(2)+' Cr')),
+        dips.length ? { area:'GP Volatility', ic:'down', st:'Dips in '+dips.map(([v,i])=>`${MS[+ms6[i].slice(5,7)-1]} (${sgn(v,1,'%')})`).join(', ') } : { area:'GP Volatility', ic:'up', st:'No month-on-month dip in the last 6 months' },
+        fA&&ok(fA.gpp) ? { area:'FTL GP %', ic:fP&&ok(fP.gpp)?(fA.gpp>=fP.gpp?'up':'down'):'flat', st:`${f1p(fA.gpp)} in ${mShort(month)}`+(fP&&ok(fP.gpp)?` (${sgn(fA.gpp-fP.gpp,1,' pts')} vs ${mShort(LM)})`:'') } : null ], { rh:0.4, fs:11 });
     })();
 
     /* ---------- 6) YIELD V/S CPK — LAST 6 MONTHS — PTL (Parivahan) ---------- */
@@ -14877,6 +14837,48 @@ function buildDeck(opts){
     const oKeys=zSort(byO).filter(k=>byO.get(k)), dKeys=zSort(byD).filter(k=>byD.get(k));
     const tfC=(o,d)=>{ const a=cellM.get(o+'␟'+d); return a?a.tf:0; };
     const grand=[...byO.values()].reduce((t,a)=>t+(a?a.tf:0),0), lmGrand=[...byOL.values()].reduce((t,a)=>t+(a?a.tf:0),0);
+    (function(){
+      const s=oS('BOOKING ZONE WISE BUSINESS', `FTL + LTL  ·  PARIVAHAN + EXPRESS  ·  Total Freight in ₹ Lakh  ·  ${mShort(month)}`);
+      const n=dKeys.length, hfs=n>7?8.5:9.5;
+      const H=t=>({ text:t, options:{ bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center', valign:'middle', fontSize:hfs } });
+      const head=[H('BOOKING ZONE'), ...dKeys.map(d=>H(zShort(d))), H('GRAND TOTAL'), H('SHARE %'), H(`MoM Gr % (vs ${mShort(LM)})`)];
+      const body=oKeys.map(o=>{ const t=byO.get(o).tf, lm=byOL.get(o), g=pctChg(t, lm?lm.tf:null);
+        return [{ text:zShort(o), options:{ bold:true, align:'left' } }, ...dKeys.map(d=>({ text:L2(tfC(o,d)), options:{ align:'center' } })),
+          { text:L2(t), options:{ bold:true, align:'center', fill:{ color:TOT } } }, { text:grand?(t/grand*100).toFixed(1)+'%':'—', options:{ align:'center' } },
+          { text:sgn(g,1,'%'), options:{ bold:true, align:'center', color:gColor(g) } }]; });
+      const st={ bold:true, fill:{ color:TOT }, align:'center' }, gG=pctChg(grand,lmGrand);
+      body.push([{ text:'GRAND TOTAL', options:Object.assign({},st,{ align:'left' }) }, ...dKeys.map(d=>({ text:L2(byD.get(d).tf), options:st })), { text:L2(grand), options:st }, { text:'100%', options:st }, { text:sgn(gG,1,'%'), options:Object.assign({},st,{ color:gColor(gG) }) }]);
+      body.push([{ text:'SHARE %', options:{ bold:true, align:'left', italic:true } }, ...dKeys.map(d=>({ text:grand?(byD.get(d).tf/grand*100).toFixed(1)+'%':'—', options:{ align:'center', italic:true } })), { text:'100%', options:{ align:'center', italic:true } }, { text:'' }, { text:'' }]);
+      const fw=2.2, ex=[1.15,0.85,1.15], cw=(12.43-fw-ex.reduce((a,b)=>a+b,0))/Math.max(1,n);
+      s.addTable([head,...body], { x:0.45, y:1.4, w:12.43, colW:[fw,...Array(n).fill(cw),...ex], fontFace:F, fontSize:n>7?9.5:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.42, 4.3/(body.length+1.3)), valign:'middle', margin:0.03 });
+      const cands=[], nm=k=>{ const [o,d]=k.split('␟'); return `${dzName(o)} → ${dzName(d)}`; };
+      for(const [k,a] of cellL){ if(a.tf<lmGrand*0.015) continue; const c=cellM.get(k); cands.push(cMove(nm(k), c?c.tf:0, a.tf, lacTxt)); }
+      const L=pickLines(cands,4); const up=cands.filter(c=>c&&c.v>0).sort((a,b)=>b.v-a.v)[0];
+      if(up && !L.some(l=>l.text===up.text)){ if(L.length>=4) L.pop(); L.push({ ic:'up', text:up.text+', biggest gain' }); }
+      cruxBox(s, L, { y:5.85 });
+    })();
+
+    /* ---------- 9) DESTINATION ZONE × BOOKING ZONE ---------- */
+    (function(){
+      const s=oS('DESTINATION ZONE WISE BUSINESS', `FREIGHT BY DESTINATION ZONE × BOOKING RO ZONE  ·  ₹ LAKH  ·  ${mShort(month)}`);
+      const n=oKeys.length;
+      const H=t=>({ text:t, options:{ bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center', valign:'middle', fontSize:n>7?9:10 } });
+      const head=[H('Destination Zone'), ...oKeys.map(o=>H(o)), H('GRAND TOTAL'), H('Share %')];
+      const LL=v=>v?(v/1e5).toLocaleString('en-IN',{ minimumFractionDigits:2, maximumFractionDigits:2 }):'—';
+      const body=dKeys.map(d=>{ const t=byD.get(d).tf; return [{ text:dzName(d), options:{ bold:true, align:'left' } }, ...oKeys.map(o=>({ text:LL(tfC(o,d)), options:{ align:'right' } })),
+        { text:LL(t), options:{ bold:true, align:'right' } }, { text:grand?(t/grand*100).toFixed(1)+'%':'—', options:{ align:'right' } }]; });
+      const st={ bold:true, fill:{ color:TOT }, align:'right' };
+      body.push([{ text:'GRAND TOTAL', options:Object.assign({},st,{ align:'left' }) }, ...oKeys.map(o=>({ text:LL(byO.get(o).tf), options:st })), { text:LL(grand), options:st }, { text:'100.0%', options:st }]);
+      const fw=2.2, ex=[1.3,0.95], cw=(12.43-fw-ex[0]-ex[1])/Math.max(1,n);
+      s.addTable([head,...body], { x:0.45, y:1.4, w:12.43, colW:[fw,...Array(n).fill(cw),...ex], fontFace:F, fontSize:11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.45, 4.3/(body.length+1.4)), valign:'middle', margin:0.05 });
+      const L=[];
+      if(dKeys.length && grand){ const d0=dKeys[0], t0=byD.get(d0).tf; L.push({ ic:'up', text:`${zShort(dzName(d0)).replace(/^./,c=>c)} is the #1 destination: ${lacTxt(t0)}, ${(t0/grand*100).toFixed(1)}% of the ${lacTxt(grand)} total` });
+        if(dKeys.length>3){ const t3=dKeys.slice(0,3).reduce((t,d)=>t+byD.get(d).tf,0); L.push({ ic:'dot', text:`${dKeys.slice(0,3).map(dzName).join(' + ')} together take ${(t3/grand*100).toFixed(1)}% of freight; the other ${dKeys.length-3} zones share just ${(100-t3/grand*100).toFixed(1)}%` }); }
+        const o0=oKeys[0]; if(o0){ const to=byO.get(o0).tf; const dd=dKeys.slice().sort((a,b)=>tfC(o0,b)-tfC(o0,a))[0];
+          L.push({ ic:'dot', text:`${o0} books ${(to/grand*100).toFixed(1)}% of all freight (${lacTxt(to)}); ${o0.replace(/\s+ZONE\s+RO$/i,' RO')} → ${dzName(dd)} alone is ${lacTxt(tfC(o0,dd))}` }); } }
+      cruxBox(s, L, { y:5.85, title:'KEY TAKEAWAY' });
+    })();
+
     /* zone × month table (₹ Cr) for one segment / product */
     function zoneTrend(s, y, seg, prod, h){
       const keep=r=>(seg==='ALL'||(isExp(r)?'EXP':'PAR')===seg)&&(prod==='ALL'||prodOf(r)===prod);
@@ -14891,83 +14893,51 @@ function buildDeck(opts){
       s.addTable([head,...body], { x:1.0, y, w:11.33, colW:[2.6,...Array(7).fill((11.33-2.6)/7)], fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.42,(h||4.6)/(body.length+1)), valign:'middle', margin:0.04 });
     }
 
-    /* ---------- 11) BOOKING ZONE × DESTINATION COUNTRY (replaces Booking Zone Wise + Destination Zone Wise) ---------- */
-    const cT=groupMonth(month, r=>ctryOf(r)), cP=groupMonth(LM, r=>ctryOf(r));
+    /* ---------- 10) ZONE WISE FTL BUSINESS TREND (Parivahan) ---------- */
     (function(){
-      const s=oS('BOOKING ZONE × DESTINATION COUNTRY WISE BUSINESS', `OVERALL  (EXPRESS + PARIVAHAN)  ·  Total Freight ₹ Lakh  ·  ${mShort(month)} vs ${mShort(LM)}`);
-      const cur=groupMonth(month, r=>oZ(r)+'␟'+ctryOf(r));
+      const s=oS('ZONE WISE FTL BUSINESS TREND', 'FTL  ·  PARIVAHAN  ·  Total Freight in ₹ Crore');
+      const a=ms6.map(m=>aM('PAR','FTL',m)), t=getAgg(idx,'PAR','FTL',ms6);
+      const ML=ms6.map(x=>MS[+x.slice(5,7)-1]+'-'+x.slice(0,4));
+      const R=(l,f)=>[{ text:l, options:{ bold:true, align:'left' } }, ...a.map(x=>({ text:x?f(x):'—', options:{ align:'center' } })), { text:t?f(t):'—', options:{ align:'center', bold:true, fill:{ color:TOT } } }];
+      s.addTable([[H1('Parameters'),...ML.map(l=>H1(l)),H1('GRAND TOTAL')],
+        R('Total Freight (₹ Cr.)', x=>(x.tf/CR).toFixed(2)), R('CWeight (MT)', x=>num(x.cw/1000)), R('Gross Profit (₹ Cr.)', x=>(x.gp/CR).toFixed(2)), R('GP %', x=>ok(x.gpp)?x.gpp.toFixed(2)+'%':'—')],
+        { x:1.0, y:1.4, w:11.33, colW:[2.6,...Array(7).fill((11.33-2.6)/7)], fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.3, valign:'middle', margin:0.04 });
+      zoneTrend(s, 3.2, 'PAR', 'FTL', 3.9);
+    })();
+
+    /* ---------- 11) BOOKING ZONE → DESTINATION COUNTRY ---------- */
+    (function(){
+      const s=oS('BOOKING ZONE -> DESTINATION COUNTRY WISE BUSINESS PERFORMANCE', `OVERALL  (EXPRESS + PARIVAHAN)  ·  Total Freight ₹ Lakh  ·  ${mShort(month)}`);
+      const via=viaMap();
+      const BD_RX=/PETRAPOLE|MAHADIPUR|BENAPOLE|HILI|CHANGRABANDHA|FULBARI|DAWKI|SUTARKANDI|AKHAURA|AGARTALA|GHOJADANGA|GOJADANGA|TAMABIL|BURIMARI|BANGLADESH/i;
+      const BT_RX=/JAIGAON|HATISAR|CHAMURCHI|DARANGA|PATHSALA|PHUENTSHOLING|GELEPHU|SAMDRUP|BHUTAN/i;
+      const ctry=r=>{ const v=via?String(via.get(gKey(r.grno))||''):''; if(BD_RX.test(v)) return 'BANGLADESH'; if(BT_RX.test(v)) return 'BHUTAN';
+        const z=dZ(r); if(/NEPAL/.test(z)) return 'NEPAL'; if(/NORTH\s*EAST/.test(z)) return 'NORTH EAST ZONE RO'; if(/EAST/.test(z)) return 'EAST ZONE RO'; return 'ROI'; };
+      const CO=['NEPAL','BHUTAN','BANGLADESH','EAST ZONE RO','NORTH EAST ZONE RO','ROI'];
+      const cur=groupMonth(month, r=>oZ(r)+'␟'+ctry(r)), prv=groupMonth(LM, r=>ctry(r)), cT=groupMonth(month, r=>ctry(r));
       const v=(o,c)=>{ const a=cur.get(o+'␟'+c); return a?a.tf:0; };
-      const tf=c=>cT.get(c)?cT.get(c).tf:0, pf=c=>cP.get(c)?cP.get(c).tf:0;
       const LL=x=>x?(x/1e5).toFixed(2):'-';
-      const C=(t,o)=>({ text:t, options:Object.assign({ align:'center' }, o||{}) });
-      const head1=[{ text:'BOOKING ZONE', options:{ rowspan:2, bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center', valign:'middle' } },
-        { text:'CROSS-BORDER', options:{ colspan:3, bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center' } },
-        { text:'INDIA', options:{ colspan:3, bold:true, color:'FFFFFF', fill:{ color:'3B4A8F' }, align:'center' } },
-        ...['TOTAL','SHARE %',`MoM (vs ${mShort(LM)})`].map(t=>({ text:t, options:{ rowspan:2, bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center', valign:'middle' } }))];
-      const head2=CO.map(([c,l],i)=>({ text:l.replace(/\s*\(India\)$/,''), options:{ bold:true, color:'FFFFFF', fill:{ color:i<3?NAVY:'3B4A8F' }, align:'center' } }));
-      const body=oKeys.map(o=>{ const t=byO.get(o).tf, lm=byOL.get(o), g=pctChg(t, lm?lm.tf:null);
-        return [C(zShort(o),{ bold:true, align:'left' }), ...CO.map(([c])=>C(LL(v(o,c)))), C(LL(t),{ bold:true, fill:{ color:TOT } }), C(grand?(t/grand*100).toFixed(1)+'%':'—'), C(sgn(g,1,'%'),{ bold:true, color:gColor(g) })]; });
-      const st={ bold:true, fill:{ color:TOT } }, gG=pctChg(grand,lmGrand);
-      body.push([C('GRAND TOTAL',Object.assign({ align:'left' },st)), ...CO.map(([c])=>C(LL(tf(c)),st)), C(LL(grand),st), C('100%',st), C(sgn(gG,1,'%'),Object.assign({},st,{ color:gColor(gG) }))]);
-      body.push([C('SHARE %',{ bold:true, italic:true, align:'left' }), ...CO.map(([c])=>C(grand?(tf(c)/grand*100).toFixed(1)+'%':'—',{ italic:true })), C(''), C(''), C('')]);
-      body.push([C(`MoM (vs ${mShort(LM)})`,{ bold:true, align:'left' }), ...CO.map(([c])=>{ const g=pctChg(tf(c),pf(c)); return C(sgn(g,1,'%'),{ bold:true, color:gColor(g) }); }), C(''), C(''), C('')]);
-      s.addTable([head1,head2,...body], { x:0.45, y:1.4, w:12.43, colW:[2.3,...Array(6).fill(1.25),1.23,0.95,1.45], fontFace:F, fontSize:11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.38,4.3/(body.length+2)), valign:'middle', margin:0.04 });
-      if(!VIA) s.addText('⚠ VIA BORDER column not found in the loaded data — Bhutan / Bangladesh cannot be split out.', { x:0.45, y:5.55, w:12.4, h:0.28, fontFace:F, fontSize:10, color:RED, isTextBox:true });
-      const sh=c=>grand?(tf(c)/grand*100).toFixed(1)+'%':'—';
-      const L=[{ ic:'dot', text:`Nepal ${lacTxt(tf('NEPAL'))} = ${sh('NEPAL')} of ${mShort(month)} business; North East ${lacTxt(tf('NE'))} = ${sh('NE')}` }];
+      const body=oKeys.map(o=>[{ text:o, options:{ align:'left' } }, ...CO.map(c=>({ text:LL(v(o,c)), options:{ align:'center' } })), { text:LL(byO.get(o).tf), options:{ align:'center' } }]);
+      const st={ bold:true, fill:{ color:TOT }, align:'center' };
+      body.push([{ text:'Grand Total', options:Object.assign({},st,{ align:'left' }) }, ...CO.map(c=>({ text:LL(cT.get(c)?cT.get(c).tf:0), options:st })), { text:LL(grand), options:st }]);
+      s.addTable([[H1('BOOKING ZONE'),...CO.map(c=>H1(c)),H1('Grand Total')],...body], { x:0.45, y:1.6, w:12.43, colW:[2.6,...Array(7).fill((12.43-2.6)/7)], fontFace:F, fontSize:11.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.42,4.0/(body.length+1)), valign:'middle', margin:0.05 });
+      if(!via) s.addText('⚠ VIA BORDER column not found in the loaded data — Bhutan / Bangladesh cannot be split out.', { x:0.45, y:5.5, w:12.4, h:0.28, fontFace:F, fontSize:10, color:RED, isTextBox:true });
+      const tf=c=>cT.get(c)?cT.get(c).tf:0, pf=c=>prv.get(c)?prv.get(c).tf:0, sh=c=>grand?(tf(c)/grand*100).toFixed(1)+'%':'—';
+      const L=[{ ic:'dot', text:`Nepal ${lacTxt(tf('NEPAL'))} = ${sh('NEPAL')} of ${mShort(month)} business; NE ${lacTxt(tf('NORTH EAST ZONE RO'))} = ${sh('NORTH EAST ZONE RO')}` }];
       const nc=pctChg(tf('NEPAL'),pf('NEPAL'));
       let bt='';
-      if(VIA){ const bm=groupMonth(month, r=>ctryOf(r)==='NEPAL'?String(VIA.get(gKey(r.grno))||''):''), bl=groupMonth(LM, r=>ctryOf(r)==='NEPAL'?String(VIA.get(gKey(r.grno))||''):'');
+      if(via){ const bm=groupMonth(month, r=>ctry(r)==='NEPAL'?String(via.get(gKey(r.grno))||''):''), bl=groupMonth(LM, r=>ctry(r)==='NEPAL'?String(via.get(gKey(r.grno))||''):'');
         bm.delete(''); const top=zSort(bm).filter(k=>!/DOMESTIC/i.test(k))[0];
         if(top){ const a=bl.get(top), b=bm.get(top); bt=`; ${top.replace(/\b\w+/g,w=>w[0]+w.slice(1).toLowerCase())} border ${lacTxt(a?a.tf:0)} → ${lacTxt(b.tf)}${a&&a.tf?` (${sgn(pctChg(b.tf,a.tf),0,'%')})`:''}`; } }
       if(ok(nc)) L.push({ ic:nc>=0?'up':'down', text:`Nepal-bound ${nc>=0?'up':'down'} ${Math.abs(nc).toFixed(1)}% MoM${bt}` });
-      L.push({ ic:'dot', text:`Bangladesh ${lacTxt(tf('BANGLADESH'))} (${sh('BANGLADESH')}) and Bhutan ${lacTxt(tf('BHUTAN'))} (${sh('BHUTAN')}). Raxaul, Jogbani and Sunauli count as Nepal.` });
+      L.push({ ic:'dot', text:`Bangladesh ${lacTxt(tf('BANGLADESH'))} (${sh('BANGLADESH')}) and Bhutan ${lacTxt(tf('BHUTAN'))} (${sh('BHUTAN')})` });
       cruxBox(s, L, { y:5.85 });
     })();
 
-    /* ---------- 11b) DESTINATION COUNTRY VS TARGET (Parivahan; target file) ---------- */
+    /* ---------- 12) ZONE WISE PTL BUSINESS TREND (Parivahan) ---------- */
     (function(){
-      const s=oS('DESTINATION COUNTRY WISE TARGET VS ACHIEVEMENT', `PARIVAHAN  ·  FTL + LTL  ·  ₹ Lakh  ·  ${mShort(month)}${partM?`  ·  data till ${lastD} ${MS[+month.slice(5,7)-1]}`:''}`);
-      if(!TFD || !(TFD.circles||[]).length){
-        s.addText('No target file for this month. In the MRM download box → Targets, upload the PAN INDIA Final Target file to fill this slide.', { x:0.45, y:2.2, w:12.43, h:0.6, fontFace:F, fontSize:14, bold:true, color:RED, align:'center', isTextBox:true });
-        return; }
-      const tg={}, tz=new Map();
-      for(const c of TFD.circles){ const zk=nZ(c.zone); if(!tz.has(zk)) tz.set(zk,{ name:tCaseN(c.zone), c:{} });
-        for(const [k] of CO){ const v=c.c[TF_IX[k]]||[0,0,0]; tg[k]=tg[k]||[0,0,0]; tg[k][0]+=v[0]; tg[k][1]+=v[1]; tg[k][2]+=v[2]; tz.get(zk).c[k]=(tz.get(zk).c[k]||0)+v[2]; } }
-      const aP=groupMonth(month, r=>isExp(r)?'':ctryOf(r)+'|'+prodOf(r)), aZC=groupMonth(month, r=>isExp(r)?'':tZoneOf(r)+'|'+ctryOf(r));
-      const act=(m,k)=>{ const a=m.get(k); return a?a.tf/1e5:0; };
-      const pc=(a,t)=>t?a/(t*frac)*100:null;
-      const C=(t,o)=>({ text:t, options:Object.assign({ align:'center' }, o||{}) });
-      const PC=(a,t,o)=>{ const v=pc(a,t); return C(pctTxt(v),Object.assign({ bold:true, color:paceCol(v) },o||{})); };
-      const pl=partM?'PACE %':'ACH %';
-      const head=[[{ text:'DESTINATION COUNTRY', options:{ rowspan:2, bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center', valign:'middle' } },
-        ...['FTL','LTL','TOTAL'].map(t=>({ text:t, options:{ colspan:3, bold:true, color:'FFFFFF', fill:{ color:NAVY }, align:'center' } }))],
-        ['TARGET','ACTUAL',pl,'TARGET','ACTUAL',pl,'TARGET','ACTUAL',pl].map(t=>H1(t,{ fontSize:9 }))];
-      const sum={ f:[0,0], l:[0,0] };
-      const body=CO.map(([k,lab])=>{ const t=tg[k]||[0,0,0], f=act(aP,k+'|FTL'), l=act(aP,k+'|LTL');
-        sum.f[0]+=t[0]; sum.f[1]+=f; sum.l[0]+=t[1]; sum.l[1]+=l;
-        return [C(lab,{ bold:true, align:'left' }), C(L0(t[0])), C(L0(f)), PC(f,t[0]), C(L0(t[1])), C(L0(l)), PC(l,t[1]), C(L0(t[0]+t[1]),{ fill:{ color:TOT } }), C(L0(f+l),{ bold:true, fill:{ color:TOT } }), PC(f+l,t[0]+t[1],{ fill:{ color:TOT } })]; });
-      const st={ bold:true, fill:{ color:TOT } };
-      body.push([C('TOTAL PARIVAHAN',Object.assign({ align:'left' },st)), C(L0(sum.f[0]),st), C(L0(sum.f[1]),st), PC(sum.f[1],sum.f[0],st), C(L0(sum.l[0]),st), C(L0(sum.l[1]),st), PC(sum.l[1],sum.l[0],st),
-        C(L0(sum.f[0]+sum.l[0]),st), C(L0(sum.f[1]+sum.l[1]),st), PC(sum.f[1]+sum.l[1],sum.f[0]+sum.l[0],st)]);
-      s.addTable([...head,...body], { x:0.45, y:1.38, w:12.43, colW:[2.53,...Array(9).fill(1.1)], fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.28, valign:'middle', margin:0.03 });
-      /* booking zone × country: pace on the total target */
-      const zs=[...tz.entries()].filter(([zk,z])=>CO.some(([k])=>z.c[k]>0));
-      const zh=[H1('BOOKING ZONE  ·  '+pl,{ fontSize:9 }), ...CO.map(([k,l])=>H1(l.replace(/\s*\(India\)$/,''),{ fontSize:9 })), H1('TOTAL',{ fontSize:9 })];
-      const zb=zs.map(([zk,z])=>{ let tt=0, ta=0; const cells=CO.map(([k])=>{ const t=z.c[k]||0, a=act(aZC,zk+'|'+k); tt+=t; ta+=a; return t?PC(a,t):C(a?L0(a)+' L':'–',{ color:'7A869A' }); });
-        return [C(z.name,{ bold:true, align:'left' }), ...cells, PC(ta,tt,{ fill:{ color:TOT } })]; });
-      s.addTable([zh,...zb], { x:0.45, y:3.95, w:12.43, colW:[2.53,...Array(7).fill((12.43-2.53)/7)], fontFace:F, fontSize:10, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.27,2.3/(zb.length+1)), valign:'middle', margin:0.03 });
-      s.addText(`Targets from ${TFD.sheet||'the target file'} (Parivahan FTL + LTL; Express and project loads are outside this split).${partM?` Pace = actual ÷ (target × ${lastD}/${DIM} days).`:''} Raxaul, Jogbani and Sunauli count as Nepal.`,
-        { x:0.45, y:6.95, w:12.43, h:0.28, fontFace:F, fontSize:9, italic:true, color:NAVY, margin:0, isTextBox:true });
-    })();
-
-    /* ---------- 12) ZONE WISE FTL & PTL BUSINESS TREND (Parivahan; one slide) ---------- */
-    (function(){
-      const s=oS('ZONE WISE FTL & PTL BUSINESS TREND', `PARIVAHAN  ·  Total Freight in ₹ Crore  ·  ${lab6[0]} to ${lab6[5]}`);
-      s.addText('FTL  ·  PARIVAHAN', { x:1.0, y:1.32, w:6, h:0.26, fontFace:F, fontSize:12, bold:true, color:NAVY, margin:0, isTextBox:true });
-      zoneTrend(s, 1.6, 'PAR', 'FTL', 2.55);
-      s.addText('PTL  ·  PARIVAHAN', { x:1.0, y:4.32, w:6, h:0.26, fontFace:F, fontSize:12, bold:true, color:NAVY, margin:0, isTextBox:true });
-      zoneTrend(s, 4.6, 'PAR', 'LTL', 2.55);
+      const s=oS('ZONE WISE PTL BUSINESS TREND', 'PTL  ·  PARIVAHAN  ·  Total Freight in ₹ Crore');
+      zoneTrend(s, 1.5, 'PAR', 'LTL', 4.9);
     })();
 
     /* ---------- 13–15) fill-in slides (not in the GR data) ---------- */
@@ -14975,8 +14945,36 @@ function buildDeck(opts){
       const s=oS(title, sub); o=o||{};
       const body=rowsIn.map(r=>cols.map((c,i)=>({ text:r[i]||'', options:{ align:i===0?'left':(o.center||[]).includes(i)?'center':'left', bold:i===0, fill:o.fill&&i===0&&r[0]?{ color:o.fill }:undefined, color:o.fill&&i===0&&r[0]?'FFFFFF':'1F1F1F' } })));
       s.addTable([cols.map(c=>H1(c)),...body], { x:0.45, y:1.45, w:12.43, colW, fontFace:F, fontSize:11, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:o.rh||0.5, valign:'middle', margin:0.06 });
-      s.addText(o.note||'Fill in for the meeting — this slide is not built from the GR data.', { x:0.45, y:6.95, w:12.43, h:0.25, fontFace:F, fontSize:9, italic:true, color:NAVY, margin:0, isTextBox:true });
+      s.addText('Fill in for the meeting — this slide is not built from the GR data.', { x:0.45, y:6.95, w:12.43, h:0.25, fontFace:F, fontSize:9, italic:true, color:NAVY, margin:0, isTextBox:true });
     }
+    fillTable('PAN-INDIA NETWORK & FRANCHISE STATUS', `EXISTING BUSINESS  ·  ZONE WISE  ·  ${mShort(month)}`, ['AREA','STATUS','ACTION POINT','OWNER'], [2.3,4.0,4.33,1.8],
+      [['Overall Sales'],['North'],['South'],['West'],['East'],['Weak Stations'],['Best Stations']], { rh:0.62 });
+    fillTable('ACTION PLAN FOR FRANCHISE BUSINESS GROWTH', '', ['ACTION','WHAT WE WILL DO','WHO','BY WHEN'], [2.6,6.0,1.9,1.93],
+      [['Recover weak stations'],['Open pending sites faster'],['One onboarding SOP'],['One owner for every site'],['Zone Growth League']], { rh:0.78, center:[2,3] });
+
+    /* ---------- WAY FORWARD 1–4 (current month) ---------- */
+    /* target file (PAN INDIA Final Target, month tab) — zone / circle / country targets in ₹ Lakh */
+    const TFD=opts.tfile||null;
+    const DIM=dimOf(month), lastD=Math.min(DIM, TILL||lastDayOf(month)||DIM), frac=lastD/DIM, partM=frac<1;
+    const nZ=z=>{ const k=String(z||'').toUpperCase().replace(/\bTOTAL\b|\bRO\b|\bZONE\b/g,'').replace(/[^A-Z]/g,''); return k==='GUJARAT'?'GUJARATWEST':k; };
+    const C_ALIAS={ GUJARATADI:'NORTHGUJARAT', RESTOFGUJARAT:'NORTHGUJARAT', AHMEDABADHUB:'NORTHGUJARAT', WESTBENGALKOL:'WESTBENGAL', WESTBENGALSLG:'WESTBENGAL', JHARKHAND:'PATNA', DELHINCR:'NCROFFICE' };
+    const nC=c=>{ const k=String(c||'').toUpperCase().replace(/\bCIRCLE\b/g,'').replace(/[^A-Z]/g,''); return C_ALIAS[k]||k; };
+    const tCaseN=t=>String(t||'').replace(/\s+CIRCLE$/i,'').replace(/\s+ZONE(\s+TOTAL)?$/i,'').toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/\bNcr\b/,'NCR').replace(/\bMp\b/,'MP').replace(/\bNe\b/,'NE');
+    const CZ=new Map(((TFD&&TFD.circles)||[]).map(c=>[nC(c.name), nZ(c.zone)]));
+    const tZoneOf=r=>CZ.get(nC(r.origincircle))||nZ(oZone(r));
+    const L0=v=>ok(v)?Math.round(v).toLocaleString('en-IN'):'—';
+    const pctTxt=v=>ok(v)?Math.round(v)+'%':'—';
+    const paceCol=v=>!ok(v)?'1F1F1F':v>=95?OK:v>=80?AMB:RED;
+    /* destination country: VIA BORDER first (Bangladesh / Bhutan crossings), then Raxaul · Jogbani · Sunauli = Nepal, then destination zone */
+    const VIA=viaMap();
+    const BD_RX=/PETRAPOLE|MAHADIPUR|BENAPOLE|HILI|CHANGRABANDHA|FULBARI|DAWKI|SUTARKANDI|AKHAURA|AGARTALA|GHOJADANGA|GOJADANGA|TAMABIL|BURIMARI|BANGLADESH/i;
+    const BT_RX=/JAIGAON|HATISAR|CHAMURCHI|DARANGA|PATHSALA|PHUENTSHOLING|GELEPHU|SAMDRUP|BHUTAN/i;
+    const NP_RX=/RAXAUL|JOGBANI|SUNAULI/i;
+    const ctryOf=r=>{ const v=VIA?String(VIA.get(gKey(r.grno))||''):''; if(BD_RX.test(v)) return 'BANGLADESH'; if(BT_RX.test(v)) return 'BHUTAN';
+      const z=dZ(r); if(/NEPAL/.test(z)||NP_RX.test(v)||NP_RX.test(String(r.destname||''))||NP_RX.test(String(r.deliverypoint||''))) return 'NEPAL';
+      if(/NORTH\s*EAST/.test(z)) return 'NE'; if(/EAST/.test(z)) return 'EAST'; return 'ROI'; };
+    const CO=[['NEPAL','Nepal'],['BHUTAN','Bhutan'],['BANGLADESH','Bangladesh'],['EAST','East (India)'],['NE','North East (India)'],['ROI','ROI (India)']];
+    const TF_IX={ NEPAL:0, BANGLADESH:1, BHUTAN:2, NE:3, EAST:4, ROI:5 };   // column order in the target file
     /* ======================================================================
        EXTRA ANALYSIS (report month) + WAY FORWARD (current month = month after the report month)
        ₹ Lakh with 2 decimals everywhere. Consignor = CNGR (Customer when CNGR is blank).
@@ -15017,66 +15015,12 @@ function buildDeck(opts){
       s.addText([{ text:title, options:{ bold:true, color:'F5A21B', breakLine:true } }].concat(lines.flatMap((k,i)=>{ const ic=ICO[k.ic]||ICO.dot; return [{ text:ic[0], options:{ bold:true, color:ic[1] } },{ text:k.text, options:{ color:'FFFFFF', breakLine:i<lines.length-1 } }]; })),
         { x:x+0.18, y:y+0.06, w:w-0.36, h:h-0.12, fontFace:F, fontSize:fs||10, valign:'top', margin:0, paraSpaceAfter:2, isTextBox:true }); };
 
-    /* ---------- 13) CUSTOMER MOVEMENT — TOP GAINERS & DECLINERS (report month vs last month) ---------- */
-    (function(){
-      const s=oS('CUSTOMER MOVEMENT — TOP GAINERS & DECLINERS', `CONSIGNOR WISE  ·  FTL + PTL  ·  PARIVAHAN + EXPRESS  ·  ₹ Lakh  ·  ${mShort(month)} vs ${mShort(LM)}  ·  ${AVG_TXT} = monthly average`);
-      const mv=CL.map(c=>Object.assign(c,{ d:c.last-c.prev })).filter(c=>c.last||c.prev);
-      const up=mv.filter(c=>c.d>0).sort((a,b)=>b.d-a.d), dn=mv.filter(c=>c.d<0).sort((a,b)=>a.d-b.d);
-      const head=['CONSIGNOR','ZONE',AVG_TXT.toUpperCase(),mShort(LM).toUpperCase(),mShort(month).toUpperCase(),'CHANGE'].map(t=>H1(t,{ fontSize:8.5 }));
-      const line=c=>[nameCell(c), cellT(zShort(c.zone),{ fontSize:8.5 }), cellT(fL(c.avg)), cellT(fL(c.prev)), cellT(fL(c.last),{ bold:true }), cellT(fLs(c.d),{ bold:true, color:c.d>=0?OK:RED })];
-      const cw=[2.35,0.95,0.78,0.7,0.7,0.73], N=10;
-      s.addText('▲ TOP GAINERS', { x:0.45, y:1.3, w:6, h:0.24, fontFace:F, fontSize:11, bold:true, color:OK, margin:0, isTextBox:true });
-      s.addText('▼ TOP DECLINERS', { x:6.75, y:1.3, w:6, h:0.24, fontFace:F, fontSize:11, bold:true, color:RED, margin:0, isTextBox:true });
-      const tOpt=x=>({ x, y:1.56, w:6.13, colW:cw, fontFace:F, fontSize:9, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.27, valign:'middle', margin:0.03 });
-      s.addTable([head,...up.slice(0,N).map(line)], tOpt(0.45));
-      s.addTable([head,...dn.slice(0,N).map(line)], tOpt(6.75));
-      const sum=a=>a.reduce((t,c)=>t+c.d,0), nNew=mv.filter(c=>!c.prev&&c.last).length, nLost=mv.filter(c=>c.prev&&!c.last).length;
-      const tu=sum(up), td=sum(dn), t10=sum(dn.slice(0,N));
-      const L=[{ ic:tu+td>=0?'up':'down', text:`${up.length.toLocaleString('en-IN')} consignors grew (+₹${fL(tu)} L) and ${dn.length.toLocaleString('en-IN')} fell (−₹${fL(-td)} L): net ${fLs(tu+td)} L` },
-        { ic:'down', text:`Top ${Math.min(N,dn.length)} decliners alone lost ₹${fL(-t10)} L (${td?Math.round(t10/td*100):0}% of the total fall): recover them first` },
-        { ic:'dot', text:`${nNew.toLocaleString('en-IN')} consignors booked in ${mShort(month)} but not in ${mShort(LM)}; ${nLost.toLocaleString('en-IN')} booked in ${mShort(LM)} and nothing in ${mShort(month)}` }];
-      const bigBelow=dn.filter(c=>c.last<c.avg*0.5&&c.avg>=2).length;
-      if(bigBelow) L.push({ ic:'down', text:`${bigBelow} accounts with a ${AVG_TXT} of ₹2 L+ billed under half of their monthly average in ${mShort(month)}` });
-      cruxBox(s, L, { y:4.66, h:2.28 });
-      smallNote(s, `Monthly average = ${avgM.map(mShort).join(', ')} billing ÷ ${nAvg} months. * = on the push list uploaded in the download box.`);
-    })();
-
-    /* ---------- 14) FTL GP FLOOR COMPLIANCE — BY DESTINATION COUNTRY (Parivahan FTL, report month) ---------- */
     const FLOOR={ NEPAL:18, BANGLADESH:24, BHUTAN:28 }, floorOf=k=>FLOOR[k]||10;
     const floorStats=mk=>{ const o={}, z={}; for(const r of ALLR){ if(r.monthKey!==mk||isExp(r)||prodOf(r)!=='FTL') continue;
         const k0=ctryOf(r), k=FLOOR[k0]?k0:'INDIA', tf=+r.total||0, gp=tf-(+r.totalexpense||0), fl=floorOf(k0)/100;
         const a=o[k]||(o[k]={ n:0, tf:0, gp:0, bn:0, btf:0, miss:0 }); a.n++; a.tf+=tf; a.gp+=gp;
         if(tf>0 && gp<fl*tf){ a.bn++; a.btf+=tf; a.miss+=fl*tf-gp; const zz=tCaseN(zShort(oZone(r))); const b=z[zz]||(z[zz]={ bn:0, btf:0, miss:0 }); b.bn++; b.btf+=tf; b.miss+=fl*tf-gp; } }
       return { o, z }; };
-    (function(){
-      const s=oS('FTL GP FLOOR COMPLIANCE — BY DESTINATION COUNTRY', `PARIVAHAN FTL  ·  ₹ Lakh  ·  ${mShort(month)}  ·  floor: India 10% · Nepal 18% · Bangladesh 24% · Bhutan 28%`);
-      const { o, z }=floorStats(month), K=[['INDIA','India (ROI + East + NE)'],['NEPAL','Nepal'],['BANGLADESH','Bangladesh'],['BHUTAN','Bhutan']];
-      const tot={ n:0, tf:0, gp:0, bn:0, btf:0, miss:0 }; K.forEach(([k])=>{ const a=o[k]; if(a) for(const f in tot) tot[f]+=a[f]; });
-      const head=['COUNTRY','FLOOR','FTL GRs','FREIGHT','GP %','GRs BELOW FLOOR','FREIGHT BELOW FLOOR','GP MISSING TO FLOOR'].map(t=>H1(t,{ fontSize:8.5 }));
-      const line=(nm,a,fl,st)=>{ a=a||{ n:0, tf:0, gp:0, bn:0, btf:0, miss:0 }; const gpp=a.tf?a.gp/a.tf*100:null;
-        return [cellT(nm,Object.assign({ bold:true, align:'left' },st||{})), cellT(fl,st), cellT(a.n.toLocaleString('en-IN'),st), cellT(fL(a.tf/1e5),st),
-          cellT(ok(gpp)?gpp.toFixed(2)+'%':'—',Object.assign({ bold:true, color:ok(gpp)&&fl!=='—'&&gpp<parseFloat(fl)?RED:OK },st||{})),
-          cellT(a.bn.toLocaleString('en-IN')+(a.n?` (${Math.round(a.bn/a.n*100)}%)`:''),Object.assign({ bold:true, color:a.bn?RED:OK },st||{})), cellT(fL(a.btf/1e5),st), cellT(fL(a.miss/1e5),Object.assign({ bold:true, color:a.miss?RED:OK },st||{}))]; };
-      const body=K.map(([k,nm])=>line(nm,o[k],floorOf(k)+'%')).concat([line('TOTAL',tot,'—',{ bold:true, fill:{ color:TOT } })]);
-      s.addTable([head,...body], { x:0.45, y:1.4, w:12.43, colW:[2.6,0.9,1.1,1.45,1.2,1.75,1.65,1.78], fontFace:F, fontSize:10.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:0.34, valign:'middle', margin:0.04 });
-      const zr=Object.entries(z).sort((a,b)=>b[1].miss-a[1].miss).slice(0,7);
-      if(zr.length){
-        s.addText('BOOKING ZONE · GRs BELOW FLOOR', { x:0.45, y:3.6, w:6, h:0.24, fontFace:F, fontSize:10.5, bold:true, color:NAVY, margin:0, isTextBox:true });
-        s.addTable([['ZONE','GRs','FREIGHT','GP MISSING'].map(t=>H1(t,{ fontSize:8.5 })),...zr.map(([k,a])=>[cellT(k,{ bold:true, align:'left' }),cellT(a.bn.toLocaleString('en-IN')),cellT(fL(a.btf/1e5)),cellT(fL(a.miss/1e5),{ bold:true, color:RED })])],
-          { x:0.45, y:3.86, w:5.6, colW:[2.0,1.0,1.3,1.3], fontFace:F, fontSize:9.5, color:'1F1F1F', border:BD, fill:{ color:'FFFFFF' }, rowH:Math.min(0.28,3.0/(zr.length+1)), valign:'middle', margin:0.03 });
-      }
-      const L=[];
-      if(tot.n) L.push({ ic:tot.bn/tot.n>0.3?'down':'dot', text:`${tot.bn.toLocaleString('en-IN')} of ${tot.n.toLocaleString('en-IN')} FTL GRs (${Math.round(tot.bn/tot.n*100)}%) ran below their country floor, on ₹${fL(tot.btf/1e5)} L of freight` });
-      if(tot.miss) L.push({ ic:'down', text:`₹${fL(tot.miss/1e5)} L of GP was given away below the floor${zr[0]?`; ${zr[0][0]} alone ₹${fL(zr[0][1].miss/1e5)} L`:''}` });
-      const worst=K.filter(([k])=>o[k]&&o[k].n).map(([k,nm])=>({ nm, r:o[k].bn/o[k].n })).sort((a,b)=>b.r-a.r)[0];
-      if(worst) L.push({ ic:'dot', text:`Highest share below floor: ${worst.nm} (${Math.round(worst.r*100)}% of its FTL GRs)` });
-      L.push({ ic:'dot', text:'Action: re-quote lanes below the floor; any new FTL rate below the floor needs zone head approval' });
-      navyBox(s, 6.3, 3.6, 6.58, 3.3, 'KEY CRUX  ·  MAJOR POINTERS', L, 10.5);
-    })();
-
-    fillTable('PAN-INDIA NETWORK & FRANCHISE STATUS & ACTIONS', `EXISTING BUSINESS  ·  ZONE WISE  ·  ${mShort(month)}`, ['AREA','STATUS','ACTION POINT','OWNER','BY WHEN'], [2.3,3.3,4.03,1.6,1.2],
-      [['Overall Sales'],['North'],['South'],['West'],['East'],['Weak Stations'],['Best Stations'],['Pending Sites'],['Onboarding SOP'],['Site Owners']], { rh:0.48, center:[4] });
-
     /* ================= WAY FORWARD 1–4 — CURRENT MONTH ONLY ================= */
     const TFC=opts.tfileNext||null, TTC=TFC&&(TFC.ctotal||TFC.ztotal);
     const CMTXT=`${CMN.toUpperCase()} ${CM.slice(0,4)}`, CMTAG=cmHave?`data 1–${cmD} ${CMS} (${cmD} of ${CMDIM} days)`:`no ${CMS} data loaded yet`;
