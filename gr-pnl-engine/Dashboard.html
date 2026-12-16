@@ -15800,6 +15800,17 @@ async function download(){
       for(const [nm,rows] of DRILL.sheets){ const ws=rows.length?XLSX.utils.json_to_sheet(rows):XLSX.utils.aoa_to_sheet([['No rows (target file or current-month data missing)']]); if(rows.length) ws['!cols']=Object.keys(rows[0]).map(k=>({ wch:Math.max(10,Math.min(40,k.length+2,...rows.slice(0,200).map(r=>String(r[k]==null?'':r[k]).length+2))) })); XLSX.utils.book_append_sheet(wb, ws, nm); }
       XLSX.writeFile(wb, `MRM_${mShort(mk)}_drill_data_${DRILL.month}.xlsx`); }catch(e){ console.warn('drill xlsx', e); problems.push('drill-excel'); } }
     setStatus(problems.length ? `Downloaded, but ${problems.length} slide(s) had issues — see the file.` : `Downloaded MRM_${mShort(mk)}${TILL?'_till'+TILL:''}${SFX}.pptx (${nSl} slides).`, problems.length?'err':'ok');
+    /* same Way Forward drill → MRM ground analysis Google Sheet (WF tabs, planning month filter) */
+    if (DRILL && typeof google!=='undefined' && google.script && google.script.run){ try{
+      const pm=mkAdd(mk,1), PLAN=`${MS[+pm.slice(5,7)-1]}-${pm.slice(2,4)}`, RM=mShort(mk), CMx=DRILL.month;
+      const gen=h=>String(h).split(RM).join('Report month').replace(new RegExp('\\b'+CMx+'\\b','g'),'Plan month');
+      const WF=['Zone gap','Circle gap','Business drill','Nil customers','Below ask','Carrying'];
+      const sheets=DRILL.sheets.filter(([nm,rows])=>WF.includes(nm)&&rows.length).map(([nm,rows])=>{ const ks=Object.keys(rows[0]); return [nm, ks.map(gen), rows.map(r=>ks.map(k=>r[k]==null?'':r[k]))]; });
+      if (sheets.length){ const session=(window.GRAuth&&GRAuth.active())?await GRAuth.ready():null;
+        new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej).mrmDrillSave(session,{ plan:PLAN, sheets }))
+          .then(r=>{ const el=document.getElementById('mrmStatus'); if(el&&r&&r.ok) el.textContent+=` · Way Forward drill saved to the MRM sheet (${PLAN}).`; else console.warn('mrmDrillSave', r); })
+          .catch(e=>console.warn('mrmDrillSave', e)); }
+    }catch(e){ console.warn('drill to sheet', e); } }
   }catch(e){ console.error(e); setStatus(e && e.message || String(e), 'err'); }
   finally{ btn.disabled=false; }
 }
