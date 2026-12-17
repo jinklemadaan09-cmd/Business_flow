@@ -11,6 +11,8 @@
  *   New not repeating  first booking ever in the 3 months before the report month, nothing in the report month,
  *                      at least Rs 1 L booked.
  *   Branch health      booking branch: Rs vs 6-month average, active consignors vs average, new and lost accounts.
+ *   Lost regular       the customers behind Branch health "Lost regular", all branches: booked in 3+ of the 6 months,
+ *                      avg >= Rs 1 L/month, nothing in the report month (same rule as the MRM slide).
  *   Consignee leads    consignees who received >= Rs 1 L from us in the last 4 months and never booked as consignor.
  *
  * Month filter = PLANNING month (the month you plan for, e.g. Dec-26). Report month = the month before it
@@ -33,6 +35,7 @@ var MG_ = {
     share: { tab: 'Share loss',        data: 'd_share' },
     nw:    { tab: 'New not repeating', data: 'd_new' },
     br:    { tab: 'Branch health',     data: 'd_branch' },
+    lr:    { tab: 'Lost regular',      data: 'd_lostreg' },
     lead:  { tab: 'Consignee leads',   data: 'd_leads' }
   }
 };
@@ -134,7 +137,7 @@ function MG_build_(headers, eachRow, extra) {
   if (extra) extra(function (h, rows) { var x = ixOf(h); if (x.d < 0 || x.p < 0 || x.tf < 0) return; rows.forEach(function (r) { ingest(r, x, false); }); });
 
   var firstMi = Infinity; Object.keys(C).forEach(function (k) { Object.keys(C[k].m).forEach(function (m) { if (+m < firstMi) firstMi = +m; }); });
-  var out = { plans: [], lost: [], share: [], nw: [], br: [], lead: [], lastDay: last };
+  var out = { plans: [], lost: [], share: [], nw: [], br: [], lr: [], lead: [], lastDay: last };
   if (lastMi < 0) return out;
   var sum = function (a, f) { var t = 0; for (var i = 0; i < a.length; i++) t += f(a[i]); return t; };
   var merge = function (objs) { var o = {}; objs.forEach(function (x) { if (x) for (var k in x) o[k] = (o[k] || 0) + x[k]; }); return o; };
@@ -161,6 +164,13 @@ function MG_build_(headers, eachRow, extra) {
         var lz = MG_top_(merge(bef.map(function (m) { return c.z[m]; }))) || '-', lbr = MG_top_(merge(bef.map(function (m) { return c.b[m]; }))) || '-';
         out.lost.push([PL, pm > 0.005 ? 'CAME BACK' : 'LOST', lz, lbr, c.name, pr, MG_lab_(lm), MG_r2_(c.m[lm]), MG_r2_(aAvg), bef.length, MG_r2_(pm), '', '']);
       }
+      // LOST REGULAR (MRM slide rule, Branch health): booked in 3+ of the 6 months, avg >= Rs 1 L, nothing in the report month
+      if (act >= 3 && avg >= 1 && rm < 0.01) {
+        var lb = -1; H6.forEach(function (m) { if ((c.m[m] || 0) > 0.005) lb = m; });
+        var lbl = lb >= 0 ? MG_lab_(lb) : '-';
+        out.lr.push([PL, zone, br, c.name, pr, act, MG_r2_(avg), gr6, lbl, lb >= 0 ? MG_r2_(c.m[lb]) : 0, MG_r2_(pm),
+          'Regular customer lost - last business ' + lbl + ', nil in ' + MG_lab_(R) + ' (planning ' + PL + ')', '', '']);
+      }
       // SHARE LOSS
       if (act >= 4 && avg >= 1 && rm >= 0.01 && rm < avg * 0.7) {
         var hd = merge(H6.map(function (m) { return c.dm[m]; })), rd = c.dm[R] || {}, stop = [], stopV = 0;
@@ -175,8 +185,9 @@ function MG_build_(headers, eachRow, extra) {
       }
     });
     // BRANCH HEALTH
+    // Lost regular = the Lost regular tab (same rule as the MRM slide); Rs = their 6-month average
     var lostBy = {};
-    out.lost.forEach(function (x) { if (x[0] === PL && x[1] === 'LOST' && x[9] >= 3 && x[8] >= 1) { var b = lostBy[x[3]] || (lostBy[x[3]] = { n: 0, v: 0 }); b.n++; b.v += x[8]; } });
+    out.lr.forEach(function (x) { if (x[0] === PL) { var b = lostBy[x[2]] || (lostBy[x[2]] = { n: 0, v: 0 }); b.n++; b.v += x[6]; } });
     var newBy = {}; Object.keys(C).forEach(function (k) { if (FIRST[k] === R) { var b = MG_top_(C[k].b[R] || {}); if (b) newBy[b] = (newBy[b] || 0) + 1; } });
     Object.keys(B).forEach(function (bn) {
       var b = B[bn], vH = sum(H6, function (m) { return b.m[m] || 0; }) / 6; if (vH < 5) return;
@@ -215,7 +226,10 @@ var MG_SPEC_ = {
     num: [6, 7, 8, 10], note: 'First booking ever in the 3 months before the report month, nothing in the report month, at least Rs 1 L booked.' },
   br: { title: 'Branch health: customer base', sort: 'F asc',
     cols: ['Planning month', 'Zone', 'Branch', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'Active customers avg', 'Active report month', 'New', 'Lost regular', 'Lost (Rs L/month)', 'Reading'],
-    num: [4, 5, 6, 7, 8, 9, 10, 11], note: 'Booking branches with avg >= Rs 5 L/month, weakest first. Fewer active customers = coverage; same customers but lower Rs = share loss; lost accounts = retention.' },
+    num: [4, 5, 6, 7, 8, 9, 10, 11], note: 'Booking branches with avg >= Rs 5 L/month, weakest first. Fewer active customers = coverage; same customers but lower Rs = share loss; lost accounts = retention. Lost regular: see the Lost regular tab.' },
+  lr: { title: 'Lost regular customers (all branches)', sort: 'G desc',
+    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'Product', 'Months active (of 6)', '6M avg (Rs L)', '6M GRs', 'Last business', 'Rs that month (L)', 'Planning month so far (Rs L)', 'Remark', 'Reason (after call)', 'Owner'],
+    num: [6, 7, 8, 10, 11], note: 'Regular customer lost = booked in 3+ of the 6 history months, 6-month avg >= Rs 1 L/month, nothing in the report month. Branch / zone = where it booked most in the 6 months. Same rule and count as Lost regular on Branch health and the MRM slide.' },
   lead: { title: 'Consignee leads: receive our loads but never book', sort: 'E desc',
     cols: ['Planning month', 'Consignee (receiver)', 'City', 'Country', 'Rs received, 4 months (L)', 'GRs', 'Top consignor (sender)', 'No. of senders', 'What to offer', 'Owner'],
     num: [5, 6, 8], note: 'Consignees who received Rs 1 L or more from us in the report month and the 3 months before, and never booked as a consignor. Top ' + MG_.LEAD_TOP + ' per month.' }
@@ -232,7 +246,7 @@ function MG_render_(model) {
   meta.getRange(1, 1, mv.length, 8).setNumberFormat('@').setValues(mv);
   if (!meta.isSheetHidden()) meta.hideSheet();
 
-  var order = ['lost', 'share', 'nw', 'br', 'lead'], first = null;
+  var order = ['lost', 'share', 'nw', 'br', 'lr', 'lead'], first = null;
   order.forEach(function (key, ti) {
     var T = MG_.TABS[key], S = MG_SPEC_[key], rows = model[key], nc = S.cols.length;
     // hidden data tab
@@ -275,7 +289,7 @@ function MG_render_(model) {
     var tot = S.cols.map(function (c, j0) {
       var j = j0 + 1;
       if (j === 1) return '="TOTAL · "&COUNTIF(' + T.data + '!$A:$A,$B$2)&" rows"';
-      if (S.num.indexOf(j) >= 0 && !/avg GRs|Active customers avg|Rs per GR|Months booked/.test(c)) return '=SUMIFS(' + T.data + '!$' + L(j) + ':$' + L(j) + ',' + T.data + '!$A:$A,$B$2)';
+      if (S.num.indexOf(j) >= 0 && !/avg GRs|Active customers avg|Rs per GR|Months booked|Months active/.test(c)) return '=SUMIFS(' + T.data + '!$' + L(j) + ':$' + L(j) + ',' + T.data + '!$A:$A,$B$2)';
       return '';
     });
     sh.getRange(4, 1, 1, nc).setFormulas([tot]).setBackground(C.total).setFontWeight('bold');
