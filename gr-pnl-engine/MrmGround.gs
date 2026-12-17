@@ -19,7 +19,7 @@
  *
  * Month filter = PLANNING month (the month you plan for, e.g. Dec-26). Report month = the month before it
  * (Nov-26); the 6-month history = the 6 months before the report month (May-26 to Oct-26).
- * Each tab: Planning month dropdown in B2, a total row, then the list (QUERY over a hidden data tab), so a
+ * Each tab: Report month dropdown in B2 (Nov-26 = Nov vs the May-Oct average), a total row, then the list (QUERY over a hidden data tab), so a
  * change of month updates the tab at once.
  *
  * Amounts in Rs Lakh. Consignor = name with PVT / LTD / brackets removed (same as the MRM deck).
@@ -30,7 +30,7 @@
 var MG_ = {
   id: '1j7QHi_Xm5bu7u4NT0oBlkmJzZfXTr7eiKlsmdYZuBQ0',
   title: 'MRM ground analysis',
-  PLAN_MONTHS: 6,      // planning months offered in the dropdown
+  PLAN_MONTHS: 6,      // report months offered in the dropdown (latest complete month first)
   LEAD_TOP: 300,       // consignee leads kept per month
   GAP_MIN: 0.25,       // Gap consignors: drop of at least Rs 0.25 L/month vs the 6M avg
   OTHERS: 'ALL OTHER CONSIGNORS (new / grew / small drops)',   // last row per branch on Gap consignors
@@ -66,7 +66,7 @@ function MG_run_() {
     }, WT_extraHistory_(state));
     if (!model.plans.length) return MG_.title + ': not enough history yet (needs 7 months).';
     MG_render_(model);
-    return MG_.title + ': updated (planning months ' + model.plans[model.plans.length - 1].label + ' to ' + model.plans[0].label + ').';
+    return MG_.title + ': updated (report months ' + model.plans[model.plans.length - 1].label + ' to ' + model.plans[0].label + ').';
   } catch (err) {
     return MG_.title + ': FAILED (' + err.message + ')';
   } finally {
@@ -150,7 +150,8 @@ function MG_build_(headers, eachRow, extra) {
   for (var P = lastMi; P >= lastMi - MG_.PLAN_MONTHS + 1; P--) {
     var R = P - 1, H6 = [R - 6, R - 5, R - 4, R - 3, R - 2, R - 1], H3 = [R - 3, R - 2, R - 1];
     if (H6[0] < firstMi) break;
-    var PL = MG_lab_(P), labs = { plan: PL, rep: MG_lab_(R), h: H6.map(MG_lab_) };
+    // rows are keyed by the REPORT month (the month the MRM reviews); PLN = the planning month after it
+    var PL = MG_lab_(R), PLN = MG_lab_(P), labs = { plan: PLN, rep: PL, h: H6.map(MG_lab_) };
     out.plans.push({ label: PL, labs: labs });
     Object.keys(C).forEach(function (k) {
       var c = C[k], act = 0, tot = 0, gr6 = 0;
@@ -174,7 +175,7 @@ function MG_build_(headers, eachRow, extra) {
         var lb = -1; H6.forEach(function (m) { if ((c.m[m] || 0) > 0.005) lb = m; });
         var lbl = lb >= 0 ? MG_lab_(lb) : '-';
         out.lr.push([PL, zone, br, c.name, pr, act, MG_r2_(avg), gr6, lbl, lb >= 0 ? MG_r2_(c.m[lb]) : 0, MG_r2_(pm),
-          'Regular customer lost - last business ' + lbl + ', nil in ' + MG_lab_(R) + ' (planning ' + PL + ')', '', '']);
+          'Regular customer lost - last business ' + lbl + ', nil in ' + MG_lab_(R) + ' (planning ' + PLN + ')', '', '']);
       }
       // SHARE LOSS
       if (act >= 4 && avg >= 1 && rm >= 0.01 && rm < avg * 0.7) {
@@ -253,42 +254,42 @@ function MG_build_(headers, eachRow, extra) {
 
 var MG_SPEC_ = {
   lost: { title: 'Lost customer retention', sort: 'I desc',
-    cols: ['Planning month', 'Status', 'Zone', 'Branch', 'Consignor', 'Product', 'Last booked', 'Rs that month (L)', 'Avg Rs / month when active (L)', 'Months active', 'Planning month so far (Rs L)', 'Reason (after call)', 'Owner'],
+    cols: ['Report month', 'Status', 'Zone', 'Branch', 'Consignor', 'Product', 'Last booked', 'Rs that month (L)', 'Avg Rs / month when active (L)', 'Months active', 'Planning month so far (Rs L)', 'Reason (after call)', 'Owner'],
     num: [8, 9, 10, 11], note: 'Lost = business before, but no GR in the ' + ((typeof WT_ !== 'undefined' && WT_.NBD_GAP) || 6) + ' months before the planning month (dashboard NBD gap). CAME BACK = lost at the start of the planning month and booked in it. Avg = average of the months with business before.' },
   share: { title: 'Share loss: customers still booking but less', sort: 'G desc',
-    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', '6M avg GRs', 'Report month GRs', 'Stopped lanes (Rs L/month)', 'Lanes stopped (Rs L/month before)'],
+    cols: ['Report month', 'Zone', 'Branch', 'Consignor', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', '6M avg GRs', 'Report month GRs', 'Stopped lanes (Rs L/month)', 'Lanes stopped (Rs L/month before)'],
     num: [5, 6, 7, 8, 9, 10], note: 'Booked in 4+ of the 6 months, avg >= Rs 1 L/month, report month still booking but below 70% of the average. Lanes stopped = destinations worth Rs 0.25 L/month or more before, nil in the report month.' },
   nw: { title: 'New customers not repeating', sort: 'H desc',
-    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'First booked', 'Months booked', 'GRs', 'Rs booked (L)', 'Rs per GR (L)', 'Planning month so far (Rs L)', 'Reason (after call)', 'Owner'],
+    cols: ['Report month', 'Zone', 'Branch', 'Consignor', 'First booked', 'Months booked', 'GRs', 'Rs booked (L)', 'Rs per GR (L)', 'Planning month so far (Rs L)', 'Reason (after call)', 'Owner'],
     num: [6, 7, 8, 10], note: 'First booking ever in the 3 months before the report month, nothing in the report month, at least Rs 1 L booked.' },
   br: { title: 'Branch health: customer base', sort: 'F asc',
-    cols: ['Planning month', 'Zone', 'Branch', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'Active customers avg', 'Active report month', 'New', 'Lost regular', 'Lost (Rs L/month)', 'Reading'],
+    cols: ['Report month', 'Zone', 'Branch', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'Active customers avg', 'Active report month', 'New', 'Lost regular', 'Lost (Rs L/month)', 'Reading'],
     num: [4, 5, 6, 7, 8, 9, 10, 11], note: 'Booking branches with avg >= Rs 5 L/month, weakest first. Fewer active customers = coverage; same customers but lower Rs = share loss; lost accounts = retention. Lost regular: see the Lost regular tab.' },
   gap: { title: 'Gap consignors: who is behind the branch gap', sort: 'N asc, I asc', hidden: 1,
-    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'Status', 'Months active (of 6)', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'FTL gap (Rs L)', 'PTL gap (Rs L)', 'Nepal gap (Rs L)', 'Consignees down (Rs L)', 'Order'],
+    cols: ['Report month', 'Zone', 'Branch', 'Consignor', 'Status', 'Months active (of 6)', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'FTL gap (Rs L)', 'PTL gap (Rs L)', 'Nepal gap (Rs L)', 'Consignees down (Rs L)', 'Order'],
     num: [6, 7, 8, 9, 10, 11, 12], note: 'Branches on Branch health. Consignors whose report-month Rs at that branch is Rs ' + MG_.GAP_MIN + ' L or more below their 6-month average there. Stopped = nil in the report month; Downtrade = still booking, but less. Biggest gap first. The last row of each branch, ' + MG_.OTHERS_STATUS + ', is everyone else at the branch, so with no filter the rows add up to the Branch health gap.' },
   lr: { title: 'Lost regular customers (all branches)', sort: 'G desc',
-    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'Product', 'Months active (of 6)', '6M avg (Rs L)', '6M GRs', 'Last business', 'Rs that month (L)', 'Planning month so far (Rs L)', 'Remark', 'Reason (after call)', 'Owner'],
+    cols: ['Report month', 'Zone', 'Branch', 'Consignor', 'Product', 'Months active (of 6)', '6M avg (Rs L)', '6M GRs', 'Last business', 'Rs that month (L)', 'Planning month so far (Rs L)', 'Remark', 'Reason (after call)', 'Owner'],
     num: [6, 7, 8, 10, 11], note: 'Regular customer lost = booked in 3+ of the 6 history months, 6-month avg >= Rs 1 L/month, nothing in the report month. Branch / zone = where it booked most in the 6 months. Same rule and count as Lost regular on Branch health and the MRM slide.' },
   lead: { title: 'Consignee leads: receive our loads but never book', sort: 'E desc',
-    cols: ['Planning month', 'Consignee (receiver)', 'City', 'Country', 'Rs received, 4 months (L)', 'GRs', 'Top consignor (sender)', 'No. of senders', 'What to offer', 'Owner'],
+    cols: ['Report month', 'Consignee (receiver)', 'City', 'Country', 'Rs received, 4 months (L)', 'GRs', 'Top consignor (sender)', 'No. of senders', 'What to offer', 'Owner'],
     num: [5, 6, 8], note: 'Consignees who received Rs 1 L or more from us in the report month and the 3 months before, and never booked as a consignor. Top ' + MG_.LEAD_TOP + ' per month.' }
 };
 
 /* "About the data" tab (hidden): what each tab shows, its rule and every column, in plain words. */
 var MG_ABOUT_ = {
   general: [
-    ['Planning month', 'The month you plan for (dropdown in B2 of every tab). Example: Dec-26.'],
+    ['Report month', 'The month the MRM reviews (dropdown in B2 of every tab, latest complete month first). Example: Nov-26 = November compared with the May-Oct average. "Lost", "nil" and "report month" numbers look at this month.'],
     ['Branch (B3)', 'Gap consignors only: pick one branch or All. The total row follows it. C3 checks the list against the Branch health gap.'],
-    ['Report month', 'The month before the planning month (Nov-26 for Dec-26). "Lost", "nil" and "report month" numbers look at this month.'],
-    ['6-month history', 'The 6 months before the report month (May-26 to Oct-26 for Dec-26). Shown in C2 of every tab as Month -6 to Month -1.'],
+    ['Planning month', 'The month after the report month (Dec-26 for Nov-26), the month you plan for. Shown in C2. Lost customers and the "Planning month so far" columns use it.'],
+    ['6-month history', 'The 6 months before the report month (May-26 to Oct-26 for Nov-26). Shown in C2 of every tab as Month -6 to Month -1.'],
     ['Rs L', 'Rupees in lakh, from Total Freight of the GR. 1.00 = Rs 1,00,000.'],
     ['Active month', 'A month in which the customer booked Rs 5,000 (0.05 L) or more.'],
     ['Customer', 'Consignor name with PVT / LTD / LIMITED / brackets removed, so one company is one row.'],
     ['Zone / Branch', 'Booking zone and booking branch where the customer booked the most Rs in the 6-month history.'],
     ['Product', 'EXP = Express company, FTL = Parivahan FTL, PTL = Parivahan LTL; the one with the most Rs.'],
     ['Left out', 'Head Office GRs and rows with no consignor.'],
-    ['Total row (row 4)', 'Sum of the rows you can see: it follows the planning month, the branch (B3) and any filter on the list. Averages, counts of months and GR averages are not summed.'],
+    ['Total row (row 4)', 'Sum of the rows you can see: it follows the report month, the branch (B3) and any filter on the list. Averages, counts of months and GR averages are not summed.'],
     ['Planning month so far', 'What the customer booked in the planning month up to the data date (C2).'],
     ['Reason / Owner', 'Blank for the branch to fill after calling the customer.'],
     ['Refresh', 'Every day at 9 AM with the GR Reports, or GR Reports > Refresh MRM ground analysis. Source: the same master data as the dashboard.']
@@ -372,8 +373,8 @@ function MG_render_(model) {
   var months = model.plans.map(function (p) { return p.label; });
   // meta: month labels for the notes
   var meta = ss.getSheetByName('d_meta') || ss.insertSheet('d_meta');
-  var mv = [['Planning month', 'Report month', 'Month -6', 'Month -5', 'Month -4', 'Month -3', 'Month -2', 'Month -1']]
-    .concat(model.plans.map(function (p) { return [p.label, p.labs.rep].concat(p.labs.h); }));
+  var mv = [['Report month', 'Planning month', 'Month -6', 'Month -5', 'Month -4', 'Month -3', 'Month -2', 'Month -1']]
+    .concat(model.plans.map(function (p) { return [p.label, p.labs.plan].concat(p.labs.h); }));
   meta.clear(); WT_fit_(meta, mv.length + 1, 8);
   meta.getRange(1, 1, mv.length, 8).setNumberFormat('@').setValues(mv);
   if (!meta.isSheetHidden()) meta.hideSheet();
@@ -401,7 +402,9 @@ function MG_render_(model) {
     }
     var pick = months[0], bPick = 'All', brs = [];
     if (T.branchPick) { var bs = {}; rows.forEach(function (r) { bs[r[2]] = 1; }); brs = ['All'].concat(Object.keys(bs).sort()); }
-    if (sh.getLastRow() >= 2) { var old = sh.getRange('A2:B2').getDisplayValues()[0]; if (old[0] === 'Planning month' && months.indexOf(old[1]) >= 0) pick = old[1]; }
+    if (sh.getLastRow() >= 2) { var old = sh.getRange('A2:B2').getDisplayValues()[0]; 
+      if (old[0] === 'Report month' && months.indexOf(old[1]) >= 0) pick = old[1];   // an old "Planning month" pick falls back to the latest report month
+    }
     if (T.branchPick && sh.getLastRow() >= 3) { var ob = sh.getRange('A3:B3').getDisplayValues()[0]; if (ob[0] === 'Branch' && brs.indexOf(ob[1]) >= 0) bPick = ob[1]; }
     var perM = {}; rows.forEach(function (r) { perM[r[0]] = (perM[r[0]] || 0) + 1; });
     var maxList = Math.max.apply(null, [10].concat(Object.keys(perM).map(function (k) { return perM[k]; })));
@@ -410,12 +413,12 @@ function MG_render_(model) {
     sh.setHiddenGridlines(true);
     WT_fit_(sh, maxList + 10, nc);
     sh.getRange('A1').setValue(S.title).setFontSize(14).setFontWeight('bold').setFontColor(C.head);
-    sh.getRange('A2:B2').setNumberFormat('@').setValues([['Planning month', pick]]);
+    sh.getRange('A2:B2').setNumberFormat('@').setValues([['Report month', pick]]);
     sh.getRange('A2').setFontColor(C.sub).setHorizontalAlignment('right');
     sh.getRange('B2').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(months, true).setAllowInvalid(false).build())
       .setBackground(C.ctl).setFontWeight('bold').setFontColor(C.head).setHorizontalAlignment('center')
       .setBorder(true, true, true, true, false, false, '#9AA0A6', SpreadsheetApp.BorderStyle.SOLID);
-    sh.getRange('C2').setFormula('="Report month "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,2,0),"-")&" · history "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,3,0),"-")&" to "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,8,0),"-")&" (Month -6 … Month -1) · data up to ' + WT_dmy_(model.lastDay) + '"')
+    sh.getRange('C2').setFormula('=$B$2&" vs the average of "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,3,0),"-")&" to "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,8,0),"-")&" (Month -6 … Month -1) · planning month "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,2,0),"-")&" · data up to ' + WT_dmy_(model.lastDay) + '"')
       .setFontColor(C.sub);
     if (T.branchPick) {   // Branch filter in B3 (All or one branch); list and total follow it
       sh.setRowHeight(3, 21);
