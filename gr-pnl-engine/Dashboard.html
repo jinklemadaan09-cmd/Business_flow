@@ -15130,7 +15130,7 @@ function buildDeck(opts){
     const oS0=oS;
     /* ================= LOST CUSTOMER RETENTION (report month) ================= */
     try{ (function(){
-      const LNK=String(opts.dataLink||'').trim()||MRM_SHEET_URL, oS=(t,sub)=>{ const sl=oS0(t,sub); sl.addText([{ text:'📎 See data (planning month filter)', options:{ hyperlink:{ url:LNK, tooltip:'MRM ground analysis sheet' }, color:'1F2A6B', bold:true, underline:true } }], { x:8.6, y:7.3, w:3.6, h:0.2, fontFace:F, fontSize:8.5, align:'right', margin:0, isTextBox:true }); return sl; };
+      const LNK=String(opts.dataLink||'').trim()||MRM_SHEET_URL, oS=(t,sub)=>{ const sl=oS0(t,sub); sl.addText([{ text:'📎 See data (report month filter)', options:{ hyperlink:{ url:LNK, tooltip:'MRM ground analysis sheet' }, color:'1F2A6B', bold:true, underline:true } }], { x:8.6, y:7.3, w:3.6, h:0.2, fontFace:F, fontSize:8.5, align:'right', margin:0, isTextBox:true }); return sl; };
       /* LOST = same rule as the dashboard (Metric Definitions > NBD gap, default 6): a consignor with business before,
          but no GR in the last G months before the planning month (G months up to and including the report month). */
       const G=Math.max(1,Math.round(+((App.settings||{}).nbdGapMonths)||6)), P=CM, W0=mkAdd(P,-G), ml=m=>MS[+m.slice(5,7)-1], mY=m=>`${ml(m)}-${m.slice(2,4)}`;
@@ -15182,7 +15182,7 @@ function buildDeck(opts){
     /* ================= GROUND-LEVEL SLIDES (report month vs previous 6 months) ================= */
     try{ (function(){
       const H6=[]; for(let i=6;i>=1;i--) H6.push(mkAdd(month,-i)); const HS=new Set(H6), H3=new Set(H6.slice(3)), ml=m=>MS[+m.slice(5,7)-1], RM=ml(month);
-      const LNK=String(opts.dataLink||'').trim()||MRM_SHEET_URL, oS=(t,sub)=>{ const sl=oS0(t,sub); sl.addText([{ text:'📎 See data (planning month filter)', options:{ hyperlink:{ url:LNK, tooltip:'MRM ground analysis sheet' }, color:'1F2A6B', bold:true, underline:true } }], { x:8.6, y:7.3, w:3.6, h:0.2, fontFace:F, fontSize:8.5, align:'right', margin:0, isTextBox:true }); return sl; };
+      const LNK=String(opts.dataLink||'').trim()||MRM_SHEET_URL, oS=(t,sub)=>{ const sl=oS0(t,sub); sl.addText([{ text:'📎 See data (report month filter)', options:{ hyperlink:{ url:LNK, tooltip:'MRM ground analysis sheet' }, color:'1F2A6B', bold:true, underline:true } }], { x:8.6, y:7.3, w:3.6, h:0.2, fontFace:F, fontSize:8.5, align:'right', margin:0, isTextBox:true }); return sl; };
       const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0), n2=v=>v>0.005?fL(v):'0';
       const tbl=(s,head,colW,body,tots,y,fs)=>{ const rows=[head.map(t=>H1(t,{ fontSize:8 })),...body];
         for(const [lab,cells,fill] of tots) rows.push([cellT(lab,{ align:'left', bold:true, fill:{ color:fill } }),...cells.map(c=>typeof c==='object'?Object.assign(c,{ options:Object.assign({ bold:true, fill:{ color:fill } },c.options) }):cellT(c,{ bold:true, fill:{ color:fill } }))]);
