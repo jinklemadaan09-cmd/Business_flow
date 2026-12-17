@@ -235,6 +235,87 @@ var MG_SPEC_ = {
     num: [5, 6, 8], note: 'Consignees who received Rs 1 L or more from us in the report month and the 3 months before, and never booked as a consignor. Top ' + MG_.LEAD_TOP + ' per month.' }
 };
 
+/* "About the data" tab (hidden): what each tab shows, its rule and every column, in plain words. */
+var MG_ABOUT_ = {
+  general: [
+    ['Planning month', 'The month you plan for (dropdown in B2 of every tab). Example: Dec-26.'],
+    ['Report month', 'The month before the planning month (Nov-26 for Dec-26). "Lost", "nil" and "report month" numbers look at this month.'],
+    ['6-month history', 'The 6 months before the report month (May-26 to Oct-26 for Dec-26). Shown in C2 of every tab as Month -6 to Month -1.'],
+    ['Rs L', 'Rupees in lakh, from Total Freight of the GR. 1.00 = Rs 1,00,000.'],
+    ['Active month', 'A month in which the customer booked Rs 5,000 (0.05 L) or more.'],
+    ['Customer', 'Consignor name with PVT / LTD / LIMITED / brackets removed, so one company is one row.'],
+    ['Zone / Branch', 'Booking zone and booking branch where the customer booked the most Rs in the 6-month history.'],
+    ['Product', 'EXP = Express company, FTL = Parivahan FTL, PTL = Parivahan LTL; the one with the most Rs.'],
+    ['Left out', 'Head Office GRs and rows with no consignor.'],
+    ['Total row (row 4)', 'Sum of all rows of the selected planning month, not only the visible ones. Averages, counts of months and GR averages are not summed.'],
+    ['Planning month so far', 'What the customer booked in the planning month up to the data date (C2).'],
+    ['Reason / Owner', 'Blank for the branch to fill after calling the customer.'],
+    ['Refresh', 'Every day at 9 AM with the GR Reports, or GR Reports > Refresh MRM ground analysis. Source: the same master data as the dashboard.']
+  ],
+  lost: { what: 'Customers who stopped completely: gave business before, then nothing for 6 months. Same rule as the dashboard (NBD gap) and the Lost Customer slide.',
+    cols: { 'Status': 'LOST = still nothing in the planning month. CAME BACK = lost at the start of the planning month but booked in it.',
+      'Zone': 'Zone where it booked the most before it was lost.', 'Branch': 'Branch where it booked the most before it was lost.',
+      'Last booked': 'Last month with business before the 6-month gap.', 'Rs that month (L)': 'Rs booked in that last month.',
+      'Avg Rs / month when active (L)': 'Total Rs before the gap / number of months with business.', 'Months active': 'Number of months with business before the gap (full history, archives included).' } },
+  share: { what: 'Regular customers still booking with us, but much less than normal: the share went to someone else.',
+    cols: { '6M avg (Rs L)': 'Total Rs in the 6-month history / 6.', 'Report month (Rs L)': 'Rs booked in the report month.', 'Gap (Rs L)': '6M avg - report month.',
+      '6M avg GRs': 'GRs in the 6-month history / 6.', 'Report month GRs': 'GRs in the report month.',
+      'Stopped lanes (Rs L/month)': 'Sum of the 6M monthly average of every destination that had Rs 0.25 L/month or more before and nothing in the report month. 0 = same lanes, less volume.',
+      'Lanes stopped (Rs L/month before)': 'Top 5 of those destinations with their monthly average before.' } },
+  nw: { what: 'New customers who tried us and did not come back.',
+    cols: { 'First booked': 'First month ever with a GR (checked over all loaded data).', 'Months booked': 'Active months in the 6-month history.',
+      'GRs': 'GRs in the 6-month history.', 'Rs booked (L)': 'Rs booked in the 6-month history.', 'Rs per GR (L)': 'Rs booked / GRs.' } },
+  br: { what: 'One row per booking branch: is the branch losing customers (coverage), getting smaller loads (share), or losing accounts (retention)?',
+    cols: { 'Zone': 'Zone with the most Rs for the branch.', '6M avg (Rs L)': 'Branch Rs in the 6-month history / 6.', 'Report month (Rs L)': 'Branch Rs in the report month.',
+      'Gap (Rs L)': 'Report month - 6M avg. Negative = below normal.', 'Active customers avg': 'Average number of customers booking per month in the 6-month history.',
+      'Active report month': 'Customers who booked in the report month.', 'New': 'Customers whose first ever booking was in the report month.',
+      'Lost regular': 'Count of rows of the Lost regular tab for this branch.', 'Lost (Rs L/month)': 'Sum of their 6M avg: business per month that stopped.',
+      'Reading': '2+ lost regular = retention issue; else active customers below 85% of average = field visits needed; else Rs below average = share loss; else Growing.' } },
+  lr: { what: 'The regular customers behind "Lost regular" on Branch health and the MRM slide, all branches.',
+    cols: { 'Months active (of 6)': 'Active months in the 6-month history (3 or more to be regular).', '6M avg (Rs L)': 'Total Rs in the 6-month history / 6 (Rs 1 L or more to be regular).',
+      '6M GRs': 'GRs in the 6-month history.', 'Last business': 'Last month with business, before the nil report month.', 'Rs that month (L)': 'Rs booked in that last month.',
+      'Remark': 'Regular customer lost - last business <month>, nil in <report month> (planning <month>).' } },
+  lead: { what: 'Receivers of our loads who never booked with us as consignor: warm leads for their own outbound loads.',
+    cols: { 'Consignee (receiver)': 'Consignee name on our GRs.', 'City': 'Destination where it received the most Rs.', 'Country': 'India, or the foreign destination country.',
+      'Rs received, 4 months (L)': 'Rs of GRs delivered to it in the report month and the 3 months before.', 'GRs': 'GRs delivered to it in those 4 months.',
+      'Top consignor (sender)': 'Our customer who sent it the most.', 'No. of senders': 'How many of our customers sent to it.', 'What to offer': 'Pitch suggested from the country.' } }
+};
+
+function MG_about_(ss) {
+  var C = WT_.COLORS, rows = [], fmt = [];
+  var add = function (a, b, kind) { rows.push([a, b]); fmt.push(kind || ''); };
+  add('About the data: MRM ground analysis', '', 'title');
+  add('Unhide: View > Hidden sheets. Every tab and column is explained below.', '', 'sub');
+  add('', '');
+  add('COMMON TERMS', '', 'head');
+  MG_ABOUT_.general.forEach(function (r) { add(r[0], r[1]); });
+  ['lost', 'share', 'nw', 'br', 'lr', 'lead'].forEach(function (k) {
+    var S = MG_SPEC_[k], A = MG_ABOUT_[k];
+    add('', '');
+    add(MG_.TABS[k].tab.toUpperCase(), S.title, 'head');
+    add('What it shows', A.what);
+    add('Rule', S.note);
+    add('Sorted by', S.cols[S.sort.charCodeAt(0) - 65] + (/desc/.test(S.sort) ? ', biggest first' : ', smallest first'));
+    S.cols.slice(1).forEach(function (c) {
+      var g = MG_ABOUT_.general.filter(function (r) { return r[0] === c || (r[0] === 'Planning month so far' && /^Planning month so far/.test(c)) || (r[0] === 'Reason / Owner' && /^Reason|^Owner$/.test(c)) || (r[0] === 'Zone / Branch' && (c === 'Zone' || c === 'Branch')); })[0];
+      add('   ' + c, A.cols[c] || (g ? g[1] : c === 'Consignor' ? 'Customer (see Common terms).' : c === 'Product' ? MG_ABOUT_.general[7][1] : ''), 'col');
+    });
+  });
+  var sh = ss.getSheetByName('About the data') || ss.insertSheet('About the data');
+  sh.clear(); WT_fit_(sh, rows.length + 2, 2);
+  sh.getRange(1, 1, rows.length, 2).setValues(rows).setWrap(true).setVerticalAlignment('top');
+  sh.setColumnWidth(1, 260); sh.setColumnWidth(2, 820); sh.setHiddenGridlines(true);
+  fmt.forEach(function (f, i) {
+    var r = sh.getRange(i + 1, 1, 1, 2);
+    if (f === 'title') r.setFontSize(14).setFontWeight('bold').setFontColor(C.head);
+    else if (f === 'sub') r.setFontColor(C.sub);
+    else if (f === 'head') r.setBackground(C.head).setFontColor(C.headText).setFontWeight('bold');
+    else if (f === 'col') sh.getRange(i + 1, 1).setFontColor(C.sub);
+    else if (rows[i][0]) sh.getRange(i + 1, 1).setFontWeight('bold');
+  });
+  if (!sh.isSheetHidden()) sh.hideSheet();
+}
+
 function MG_render_(model) {
   var ss = SpreadsheetApp.openById(MG_.id), C = WT_.COLORS;
   var months = model.plans.map(function (p) { return p.label; });
@@ -283,7 +364,7 @@ function MG_render_(model) {
       .setBorder(true, true, true, true, false, false, '#9AA0A6', SpreadsheetApp.BorderStyle.SOLID);
     sh.getRange('C2').setFormula('="Report month "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,2,0),"-")&" · history "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,3,0),"-")&" to "&IFERROR(VLOOKUP($B$2,d_meta!$A:$H,8,0),"-")&" (Month -6 … Month -1) · data up to ' + WT_dmy_(model.lastDay) + '"')
       .setFontColor(C.sub);
-    sh.getRange('A3').setValue(S.note).setFontColor(C.sub).setFontSize(9);
+    sh.setRowHeight(3, 6);   // rules and column meanings live in the hidden "About the data" tab
     // row 4: total (all rows of the month)
     var L = function (j) { return String.fromCharCode(64 + j); };
     var tot = S.cols.map(function (c, j0) {
@@ -311,6 +392,7 @@ function MG_render_(model) {
     sh.setFrozenRows(5);
     if (!first) first = sh;
   });
+  MG_about_(ss);
   if (first) ss.setActiveSheet(first);
   SpreadsheetApp.flush();
 }
