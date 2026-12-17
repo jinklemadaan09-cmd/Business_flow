@@ -15251,10 +15251,10 @@ function buildDeck(opts){
 
       /* ---- D) BRANCH HEALTH: active customers, new, lost, revenue vs normal ---- */
       (function(){
-        const BR=new Map(), g=b=>{ let x=BR.get(b); if(!x){ x={ b, zone:{}, act:new Set(), actH:{}, v:0, vH:0, newC:0, lostC:0, lostV:0 }; BR.set(b,x); } return x; };
+        const BR=new Map(), LR=[], g=b=>{ let x=BR.get(b); if(!x){ x={ b, zone:{}, act:new Set(), actH:{}, v:0, vH:0, newC:0, lostC:0, lostV:0 }; BR.set(b,x); } return x; };
         for(const r of ALLR){ const m=r.monthKey; if(!(HS.has(m)||m===month)) continue; const b=String(r.origin||'').trim(); if(!b) continue; const x=g(b); const v=(+r.total||0)/1e5; const k=cKey(consOf(r));
           if(m===month){ x.v+=v; if(k) x.act.add(k); } else { x.vH+=v/6; (x.actH[m]=x.actH[m]||new Set()).add(k); const z=tCaseN(zShort(oZone(r))); x.zone[z]=(x.zone[z]||0)+v; } }
-        for(const c of CA){ const b=c.br; if(!b||!BR.has(b)) continue; const x=BR.get(b); const f=FIRST.get(cKey(c.name)); if(f===month) x.newC++; if(c.act>=3&&c.avg>=1&&c.rm<0.01){ x.lostC++; x.lostV+=c.avg; } }
+        for(const c of CA){ const b=c.br; if(!b||!BR.has(b)) continue; const x=BR.get(b); const f=FIRST.get(cKey(c.name)); if(f===month) x.newC++; if(c.act>=3&&c.avg>=1&&c.rm<0.01){ x.lostC++; x.lostV+=c.avg; LR.push(c); } }
         const L=[...BR.values()].map(x=>Object.assign(x,{ avgAct:sum(H6,m=>(x.actH[m]||new Set()).size)/6, gap:x.v-x.vH, z:top(x.zone)||'—' })).filter(x=>x.vH>=5).sort((a,b)=>a.gap-b.gap);
         const s=oS('BRANCH HEALTH — CUSTOMER BASE', `BOOKING BRANCH  ·  ₹ LAKH  ·  ${RM} vs ${ml(H6[0])}–${ml(H6[5])} AVG  ·  WEAKEST FIRST`);
         if(!L.length) return empty(s,'Not enough branch data.');
@@ -15267,6 +15267,10 @@ function buildDeck(opts){
         navyBox(s,0.45,6.42,12.43,0.8,'HOW TO READ',[{ ic:'down', text:'Fewer active customers = coverage problem (visits). Same customers but lower ₹ = share loss (rate / service). Lost accounts = retention (see Lost Customer slide).' },
           { ic:'dot', text:'Zone head reviews the bottom 5 branches weekly against these three numbers.' }],9.5);
         opts.__ground=(opts.__ground||[]).concat([['Branch health',L.map(x=>({ Branch:x.b, Zone:x.z, '₹ 6M avg (L)':+x.vH.toFixed(2), [`₹ ${RM} (L)`]:+x.v.toFixed(2), 'Gap (₹ L)':+x.gap.toFixed(2), 'Active cust avg':+x.avgAct.toFixed(1), [`Active ${RM}`]:x.act.size, New:x.newC, 'Lost regular':x.lostC, 'Lost ₹ L/month':+x.lostV.toFixed(2) }))]]);
+        /* the customers behind "Lost regular", all branches (drill Excel tab) */
+        opts.__ground=opts.__ground.concat([['Lost regular',LR.sort((a,b)=>b.avg-a.avg).map(c=>{ const lb=[...H6].reverse().find(m=>(c.m[m]||0)>0.005), lbl=lb?`${ml(lb)}-${lb.slice(2,4)}`:'—';
+          return { Zone:c.zone, Branch:c.br, Consignor:c.name, 'Months active (of 6)':c.act, '6M avg (₹ L)':+c.avg.toFixed(2), '6M GRs':sum(H6,m=>c.g[m]||0), 'Last business':lbl, '₹ that month (L)':lb?+(c.m[lb]||0).toFixed(2):0,
+            Remark:`Regular customer lost - last business ${lbl}, nil in ${RM}-${month.slice(2,4)}`, 'Reason (after call)':'', Owner:'' }; })]]);
       })();
     })(); }catch(e){ console.warn('ground slides', e); }
     /* ================= WAY FORWARD 1–4 — CURRENT MONTH ONLY ================= */
