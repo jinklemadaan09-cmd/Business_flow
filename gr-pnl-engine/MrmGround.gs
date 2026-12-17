@@ -33,6 +33,8 @@ var MG_ = {
   PLAN_MONTHS: 6,      // planning months offered in the dropdown
   LEAD_TOP: 300,       // consignee leads kept per month
   GAP_MIN: 0.25,       // Gap consignors: drop of at least Rs 0.25 L/month vs the 6M avg
+  OTHERS: 'ALL OTHER CONSIGNORS (new / grew / small drops)',   // last row per branch on Gap consignors
+  OTHERS_STATUS: 'Others (net)',
   TABS: {
     lost:  { tab: 'Lost customers',    data: 'd_lost' },
     share: { tab: 'Share loss',        data: 'd_share' },
@@ -117,7 +119,8 @@ function MG_build_(headers, eachRow, extra) {
     c.pr[pr] = (c.pr[pr] || 0) + v;
     var dm = c.dm[mi] || (c.dm[mi] = {}); dm[ds] = (dm[ds] || 0) + v;
     // branch totals and the consignor's split at that branch (FTL / Nepal / consignee), archived months included
-    var b = B[br] || (B[br] = { z: {}, m: {}, act: {} }); b.z[z] = (b.z[z] || 0) + v; b.m[mi] = (b.m[mi] || 0) + v;
+    var b = B[br] || (B[br] = { z: {}, m: {}, f: {}, n: {}, act: {} }); b.z[z] = (b.z[z] || 0) + v; b.m[mi] = (b.m[mi] || 0) + v;
+    if (lt === 'FTL') b.f[mi] = (b.f[mi] || 0) + v; if (dmap[ds] === 'NEPAL') b.n[mi] = (b.n[mi] || 0) + v;
     var a = b.act[mi] || (b.act[mi] = {}); a[k] = 1;
     var bxm = c.bx[mi] || (c.bx[mi] = {}), bx = bxm[br] || (bxm[br] = { v: 0, f: 0, n: 0, ce: {} });
     bx.v += v; if (lt === 'FTL') bx.f += v; if (dmap[ds] === 'NEPAL') bx.n += v;
@@ -200,6 +203,7 @@ function MG_build_(headers, eachRow, extra) {
       brZone[bn] = MG_zone_(MG_top_(b.z));
     });
     // GAP CONSIGNORS: per Branch health branch, consignors whose report-month Rs at that branch is below their 6M avg there
+    var listed = {};   // per branch: sum of the listed rows, so an "Others (net)" row can close the list to the branch gap
     Object.keys(C).forEach(function (k) {
       var c = C[k], at = {};
       H6.concat([R]).forEach(function (m) { var bm = c.bx[m]; if (bm) for (var bn in bm) if (brZone[bn]) at[bn] = 1; });
@@ -211,9 +215,23 @@ function MG_build_(headers, eachRow, extra) {
         var ftl = r0.f - h.f / 6, ptl = (r0.v - r0.f) - (h.v - h.f) / 6, nep = r0.n - h.n / 6, cd = [];
         Object.keys(h.ce).forEach(function (q) { var dv = (r0.ce[q] || 0) - h.ce[q] / 6; if (dv <= -0.1) cd.push([q, dv]); });
         cd.sort(function (a, b) { return a[1] - b[1]; });
+        var ls = listed[bn] || (listed[bn] = { a: 0, r: 0, f: 0, p: 0, n: 0 });
+        ls.a += avg; ls.r += r0.v; ls.f += ftl; ls.p += ptl; ls.n += nep;
         out.gap.push([PL, brZone[bn], bn, c.name, r0.v < 0.01 ? 'Stopped' : 'Downtrade', act, MG_r2_(avg), MG_r2_(r0.v), MG_r2_(gap),
-          MG_r2_(ftl), MG_r2_(ptl), MG_r2_(nep), cd.slice(0, 3).map(function (x) { return x[0] + ' ' + x[1].toFixed(2); }).join(', ') || '-']);
+          MG_r2_(ftl), MG_r2_(ptl), MG_r2_(nep), cd.slice(0, 3).map(function (x) { return x[0] + ' ' + x[1].toFixed(2); }).join(', ') || '-', 1]);
       });
+    });
+    // OTHERS (NET): everyone else at the branch (new, grew, dropped by less than GAP_MIN), so the list adds up to the Branch health gap
+    Object.keys(brZone).forEach(function (bn) {
+      var b = B[bn], ls = listed[bn] || { a: 0, r: 0, f: 0, p: 0, n: 0 };
+      var vH = sum(H6, function (m) { return b.m[m] || 0; }) / 6, v = b.m[R] || 0;
+      var fH = sum(H6, function (m) { return b.f[m] || 0; }) / 6, f = b.f[R] || 0;
+      var nH = sum(H6, function (m) { return b.n[m] || 0; }) / 6, n = b.n[R] || 0;
+      // from the rounded listed rows, so listed rows + this row = the Branch health figures exactly as shown (2 decimals)
+      var sA = 0, sR = 0, sG = 0;
+      out.gap.forEach(function (x) { if (x[0] === PL && x[2] === bn && x[13] === 1) { sA += x[6]; sR += x[7]; sG += x[8]; } });
+      out.gap.push([PL, brZone[bn], bn, MG_.OTHERS, MG_.OTHERS_STATUS, '', MG_r2_(MG_r2_(vH) - sA), MG_r2_(MG_r2_(v) - sR), MG_r2_(MG_r2_(v - vH) - sG),
+        MG_r2_((f - fH) - ls.f), MG_r2_(((v - f) - (vH - fH)) - ls.p), MG_r2_((n - nH) - ls.n), '-', 2]);
     });
     // CONSIGNEE LEADS (4 months up to the report month)
     var M4 = [R - 3, R - 2, R - 1, R], L = [];
@@ -246,9 +264,9 @@ var MG_SPEC_ = {
   br: { title: 'Branch health: customer base', sort: 'F asc',
     cols: ['Planning month', 'Zone', 'Branch', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'Active customers avg', 'Active report month', 'New', 'Lost regular', 'Lost (Rs L/month)', 'Reading'],
     num: [4, 5, 6, 7, 8, 9, 10, 11], note: 'Booking branches with avg >= Rs 5 L/month, weakest first. Fewer active customers = coverage; same customers but lower Rs = share loss; lost accounts = retention. Lost regular: see the Lost regular tab.' },
-  gap: { title: 'Gap consignors: who is behind the branch gap', sort: 'I asc',
-    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'Status', 'Months active (of 6)', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'FTL gap (Rs L)', 'PTL gap (Rs L)', 'Nepal gap (Rs L)', 'Consignees down (Rs L)'],
-    num: [6, 7, 8, 9, 10, 11, 12], note: 'Branches on Branch health. Consignors whose report-month Rs at that branch is Rs ' + MG_.GAP_MIN + ' L or more below their 6-month average there. Stopped = nil in the report month; Downtrade = still booking, but less. Biggest gap first.' },
+  gap: { title: 'Gap consignors: who is behind the branch gap', sort: 'N asc, I asc', hidden: 1,
+    cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'Status', 'Months active (of 6)', '6M avg (Rs L)', 'Report month (Rs L)', 'Gap (Rs L)', 'FTL gap (Rs L)', 'PTL gap (Rs L)', 'Nepal gap (Rs L)', 'Consignees down (Rs L)', 'Order'],
+    num: [6, 7, 8, 9, 10, 11, 12], note: 'Branches on Branch health. Consignors whose report-month Rs at that branch is Rs ' + MG_.GAP_MIN + ' L or more below their 6-month average there. Stopped = nil in the report month; Downtrade = still booking, but less. Biggest gap first. The last row of each branch, ' + MG_.OTHERS_STATUS + ', is everyone else at the branch, so with no filter the rows add up to the Branch health gap.' },
   lr: { title: 'Lost regular customers (all branches)', sort: 'G desc',
     cols: ['Planning month', 'Zone', 'Branch', 'Consignor', 'Product', 'Months active (of 6)', '6M avg (Rs L)', '6M GRs', 'Last business', 'Rs that month (L)', 'Planning month so far (Rs L)', 'Remark', 'Reason (after call)', 'Owner'],
     num: [6, 7, 8, 10, 11], note: 'Regular customer lost = booked in 3+ of the 6 history months, 6-month avg >= Rs 1 L/month, nothing in the report month. Branch / zone = where it booked most in the 6 months. Same rule and count as Lost regular on Branch health and the MRM slide.' },
@@ -261,7 +279,7 @@ var MG_SPEC_ = {
 var MG_ABOUT_ = {
   general: [
     ['Planning month', 'The month you plan for (dropdown in B2 of every tab). Example: Dec-26.'],
-    ['Branch (B3)', 'Gap consignors only: pick one branch or All. The total row follows it.'],
+    ['Branch (B3)', 'Gap consignors only: pick one branch or All. The total row follows it. C3 checks the list against the Branch health gap.'],
     ['Report month', 'The month before the planning month (Nov-26 for Dec-26). "Lost", "nil" and "report month" numbers look at this month.'],
     ['6-month history', 'The 6 months before the report month (May-26 to Oct-26 for Dec-26). Shown in C2 of every tab as Month -6 to Month -1.'],
     ['Rs L', 'Rupees in lakh, from Total Freight of the GR. 1.00 = Rs 1,00,000.'],
@@ -270,7 +288,7 @@ var MG_ABOUT_ = {
     ['Zone / Branch', 'Booking zone and booking branch where the customer booked the most Rs in the 6-month history.'],
     ['Product', 'EXP = Express company, FTL = Parivahan FTL, PTL = Parivahan LTL; the one with the most Rs.'],
     ['Left out', 'Head Office GRs and rows with no consignor.'],
-    ['Total row (row 4)', 'Sum of all rows of the selected planning month, not only the visible ones. Averages, counts of months and GR averages are not summed.'],
+    ['Total row (row 4)', 'Sum of the rows you can see: it follows the planning month, the branch (B3) and any filter on the list. Averages, counts of months and GR averages are not summed.'],
     ['Planning month so far', 'What the customer booked in the planning month up to the data date (C2).'],
     ['Reason / Owner', 'Blank for the branch to fill after calling the customer.'],
     ['Refresh', 'Every day at 9 AM with the GR Reports, or GR Reports > Refresh MRM ground analysis. Source: the same master data as the dashboard.']
@@ -296,10 +314,10 @@ var MG_ABOUT_ = {
       'Reading': '2+ lost regular = retention issue; else active customers below 85% of average = field visits needed; else Rs below average = share loss; else Growing.' } },
   gap: { what: 'The consignors behind the Gap on Branch health: for each branch, who booked less there in the report month than their 6-month average, and where the drop is (FTL / PTL / Nepal / which consignees). Pick a branch in B3 or All.',
     cols: { 'Zone': 'Zone of the branch (as on Branch health).', 'Branch': 'Booking branch on Branch health. A consignor booking at two branches has a row for each.',
-      'Status': 'Stopped = nil at this branch in the report month. Downtrade = still booking there, but less than the 6M avg.',
+      'Status': 'Stopped = nil at this branch in the report month. Downtrade = still booking there, but less than the 6M avg. ' + MG_.OTHERS_STATUS + ' = last row of each branch: every other consignor there (new, grew, or dropped by less than Rs ' + MG_.GAP_MIN + ' L) netted together, so the branch rows add up to its Branch health gap.',
       'Months active (of 6)': 'Months in the 6-month history with Rs 0.05 L or more at this branch.',
       '6M avg (Rs L)': 'Consignor Rs at this branch in the 6-month history / 6.', 'Report month (Rs L)': 'Consignor Rs at this branch in the report month.',
-      'Gap (Rs L)': 'Report month - 6M avg (negative = below normal). Only gaps of Rs ' + MG_.GAP_MIN + ' L or more are listed.',
+      'Gap (Rs L)': 'Report month - 6M avg (negative = below normal). Only gaps of Rs ' + MG_.GAP_MIN + ' L or more are listed one by one; the rest are in the ' + MG_.OTHERS_STATUS + ' row.',
       'FTL gap (Rs L)': 'Same gap for Load Type FTL only (report month - 6M avg).', 'PTL gap (Rs L)': 'Same gap for everything that is not FTL (LTL and Express).',
       'Nepal gap (Rs L)': 'Same gap for loads to Nepal destinations only. FTL + PTL = Gap; Nepal is part of it.',
       'Consignees down (Rs L)': 'Top 3 consignees (receivers) of this consignor with the biggest drop: report month - their 6M avg (Rs 0.10 L or more).' } },
@@ -327,8 +345,9 @@ function MG_about_(ss) {
     add(MG_.TABS[k].tab.toUpperCase(), S.title, 'head');
     add('What it shows', A.what);
     add('Rule', S.note);
-    add('Sorted by', S.cols[S.sort.charCodeAt(0) - 65] + (/desc/.test(S.sort) ? ', biggest first' : ', smallest first'));
-    S.cols.slice(1).forEach(function (c) {
+    var so = S.sort.split(',').pop().trim();   // the last sort key is the one a reader sees (gap: hidden Order first)
+    add('Sorted by', S.cols[so.charCodeAt(0) - 65] + (/desc/.test(so) ? ', biggest first' : ', smallest first'));
+    S.cols.slice(1, S.cols.length - (S.hidden || 0)).forEach(function (c) {
       var g = MG_ABOUT_.general.filter(function (r) { return r[0] === c || (r[0] === 'Planning month so far' && /^Planning month so far/.test(c)) || (r[0] === 'Reason / Owner' && /^Reason|^Owner$/.test(c)) || (r[0] === 'Zone / Branch' && (c === 'Zone' || c === 'Branch')); })[0];
       add('   ' + c, A.cols[c] || (g ? g[1] : c === 'Consignor' ? 'Customer (see Common terms).' : c === 'Product' ? MG_ABOUT_.general.filter(function (r) { return r[0] === 'Product'; })[0][1] : ''), 'col');
     });
@@ -361,7 +380,7 @@ function MG_render_(model) {
 
   var order = ['lost', 'share', 'nw', 'br', 'gap', 'lr', 'lead'], first = null;
   order.forEach(function (key, ti) {
-    var T = MG_.TABS[key], S = MG_SPEC_[key], rows = model[key], nc = S.cols.length;
+    var T = MG_.TABS[key], S = MG_SPEC_[key], rows = model[key], nc = S.cols.length, nv = nc - 1 - (S.hidden || 0);   // nv: columns shown on the tab
     // hidden data tab
     var d = ss.getSheetByName(T.data) || ss.insertSheet(T.data);
     var vals = [S.cols].concat(rows);
@@ -405,33 +424,33 @@ function MG_render_(model) {
       sh.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(brs, true).setAllowInvalid(false).build())
         .setBackground(C.ctl).setFontWeight('bold').setFontColor(C.head).setHorizontalAlignment('center')
         .setBorder(true, true, true, true, false, false, '#9AA0A6', SpreadsheetApp.BorderStyle.SOLID);
+      if (key === 'gap') {   // check: listed rows + Others (net) = Branch health gap
+        var bc = 'IF($B$3="All","*",$B$3)', gs = function (st) { return 'SUMIFS(' + T.data + '!$I:$I,' + T.data + '!$A:$A,$B$2,' + T.data + '!$C:$C,' + bc + ',' + T.data + '!$E:$E,"' + st + '")'; };
+        sh.getRange('C3').setFormula('="Branch health gap "&TEXT(SUMIFS(' + MG_.TABS.br.data + '!$F:$F,' + MG_.TABS.br.data + '!$A:$A,$B$2,' + MG_.TABS.br.data + '!$C:$C,' + bc + '),"0.00")&'
+          + '" = consignors listed "&TEXT(' + gs('<>' + MG_.OTHERS_STATUS) + ',"0.00")&" + ' + MG_.OTHERS_STATUS.toLowerCase() + ' "&TEXT(' + gs(MG_.OTHERS_STATUS) + ',"+0.00;-0.00;0.00")').setFontColor(C.sub);
+      }
     } else sh.setRowHeight(3, 6);   // rules and column meanings live in the hidden "About the data" tab
-    var bCrit = T.branchPick ? ',' + T.data + '!$C:$C,IF($B$3="All","*",$B$3)' : '';
     var bWhere = T.branchPick ? '"&IF($B$3="All",""," and C = \'"&$B$3&"\'")&"' : '';
-    // row 4: total (all rows of the month)
+    // row 4: total of the visible list rows (follows month, branch and any filter on the list)
     var L = function (j) { return String.fromCharCode(64 + j); };
-    var tot = S.cols.map(function (c, j0) {
-      var j = j0 + 1;
-      if (j === 1) return '="TOTAL · "&COUNTIFS(' + T.data + '!$A:$A,$B$2' + bCrit + ')&" rows"';
-      if (S.num.indexOf(j) >= 0 && !/avg GRs|Active customers avg|Rs per GR|Months booked|Months active/.test(c)) return '=SUMIFS(' + T.data + '!$' + L(j) + ':$' + L(j) + ',' + T.data + '!$A:$A,$B$2' + bCrit + ')';
+    var tot = S.cols.slice(1, nv + 1).map(function (c, j0) {
+      var vc = L(j0 + 1), j = j0 + 2;   // visible column (list starts at column A = data column B)
+      if (j0 === 0) return '="TOTAL · "&SUBTOTAL(103,' + vc + '6:' + vc + ')&" rows"';
+      if (S.num.indexOf(j) >= 0 && !/avg GRs|Active customers avg|Rs per GR|Months booked|Months active/.test(c)) return '=SUBTOTAL(109,' + vc + '6:' + vc + ')';
       return '';
     });
-    sh.getRange(4, 1, 1, nc).setFormulas([tot]).setBackground(C.total).setFontWeight('bold');
-    sh.getRange(4, 2, 1, nc - 1).setNumberFormat('#,##0.00');
+    sh.getRange(4, 1, 1, nv).setFormulas([tot]).setBackground(C.total).setFontWeight('bold');
+    if (nv > 1) sh.getRange(4, 2, 1, nv - 1).setNumberFormat('#,##0.00');
     // rows 5+: header + list
-    var sel = S.cols.map(function (c, j0) { return L(j0 + 1); }).slice(1).join(', ');
+    var sel = S.cols.map(function (c, j0) { return L(j0 + 1); }).slice(1, nv + 1).join(', ');
     var q = '"select ' + sel + ' where A = \'"&$B$2&"\'' + bWhere + ' order by ' + S.sort + '"';
     sh.getRange(5, 1).setFormula('=IFERROR(QUERY(' + T.data + '!$A$1:$' + L(nc) + ',' + q + ',1),"No rows for this month")');
-    sh.getRange(5, 1, 1, nc - 1).setBackground(C.head).setFontColor(C.headText).setFontWeight('bold').setWrap(true)
+    sh.getRange(5, 1, 1, nv).setBackground(C.head).setFontColor(C.headText).setFontWeight('bold').setWrap(true)
       .setHorizontalAlignment('center').setVerticalAlignment('middle');
     sh.setRowHeight(5, 40);
-    sh.getRange(6, 1, maxList, nc - 1).setBorder(true, true, true, true, true, true, C.line, SpreadsheetApp.BorderStyle.SOLID);
+    sh.getRange(6, 1, maxList, nv).setBorder(true, true, true, true, true, true, C.line, SpreadsheetApp.BorderStyle.SOLID);
     S.num.forEach(function (j) { sh.getRange(6, j - 1, maxList, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right'); });
-    // the total row sits over the list columns (list starts at column A = data column B)
-    var totShift = S.cols.slice(1).map(function (c, j0) { return tot[j0 + 1]; }); totShift[0] = tot[0];
-    sh.getRange(4, 1, 1, nc).clearContent();
-    sh.getRange(4, 1, 1, nc - 1).setFormulas([totShift]);
-    sh.setColumnWidths(1, nc - 1, 120);
+    sh.setColumnWidths(1, nv, 120);
     sh.setFrozenRows(5);
     if (!first) first = sh;
   });
