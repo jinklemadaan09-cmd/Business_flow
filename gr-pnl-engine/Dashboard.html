@@ -15561,6 +15561,7 @@ function ensureUi(){
     </div>
     <div class="mf"><span id="mrmStatus"></span>
       <div class="row"><button type="button" class="mrm-cancel" id="mrmCancel">Cancel</button>
+      <button type="button" class="mrm-cancel" id="mrmDrillBtn" style="display:none" title="Download again the drill data of the last PPT">⬇ Drill data (Excel)</button>
       <button type="button" class="btn btn-primary" id="mrmGo">⬇ Download PPT</button></div></div>
   </div>`;
   document.body.appendChild(back);
@@ -15733,6 +15734,13 @@ function drawSplit(){
     `${esc(mShort(mk||'2000-01'))}: <b>${f(tot)}</b> GRs → Express <b>${f(n.e)}</b> (FTL ${f(n.eF)} · LTL ${f(n.eL)}) · Parivahan <b>${f(n.p)}</b> (FTL ${f(n.pF)} · LTL ${f(n.pL)})`+
     (warn?`<div style="color:#C0392B;font-weight:700;margin-top:4px">⚠ ${warn}</div>`:'');
 }
+let LAST_DRILL=null;
+/* drill data workbook: one sheet per list (lost, ground lists, zone / circle gap, customers) */
+function drillXlsx(DRILL, mk){ const wb=XLSX.utils.book_new();
+      for(const [nm,rows] of DRILL.sheets){ const ws=rows.length?XLSX.utils.json_to_sheet(rows):XLSX.utils.aoa_to_sheet([['No rows (target file or current-month data missing)']]); if(rows.length) ws['!cols']=Object.keys(rows[0]).map(k=>({ wch:Math.max(10,Math.min(40,k.length+2,...rows.slice(0,200).map(r=>String(r[k]==null?'':r[k]).length+2))) })); XLSX.utils.book_append_sheet(wb, ws, nm); }
+      XLSX.writeFile(wb, `MRM_${mShort(mk)}_drill_data_${DRILL.month}.xlsx`);  }
+function drillBtn(){ const b=document.getElementById('mrmDrillBtn'); if(!b) return; b.style.display=LAST_DRILL?'':'none';
+  b.onclick=()=>{ try{ drillXlsx(LAST_DRILL.d, LAST_DRILL.mk); setStatus('Downloaded the drill data Excel.','ok'); }catch(e){ console.error(e); setStatus('Drill Excel failed: '+(e&&e.message||e),'err'); } }; }
 function setStatus(t,cls){ const el=document.getElementById('mrmStatus'); if(!el) return; el.textContent=t||''; el.className=cls||''; }
 const unlocked = () => { try{ return !!App._defUnlocked; }catch(e){ return false; } };
 function open(){
@@ -15800,10 +15808,12 @@ async function download(){
     const nSl = pres.slides ? pres.slides.length : (pres._slides||[]).length;
     setStatus('Saving file…');
     await pres.writeFile({ fileName:`MRM_${mShort(mk)}${TILL?'_till'+TILL:''}${SFX}.pptx` });
-    if (DRILL && document.getElementById('mrmDrillX') && document.getElementById('mrmDrillX').checked){ try{ const wb=XLSX.utils.book_new();
-      for(const [nm,rows] of DRILL.sheets){ const ws=rows.length?XLSX.utils.json_to_sheet(rows):XLSX.utils.aoa_to_sheet([['No rows (target file or current-month data missing)']]); if(rows.length) ws['!cols']=Object.keys(rows[0]).map(k=>({ wch:Math.max(10,Math.min(40,k.length+2,...rows.slice(0,200).map(r=>String(r[k]==null?'':r[k]).length+2))) })); XLSX.utils.book_append_sheet(wb, ws, nm); }
-      XLSX.writeFile(wb, `MRM_${mShort(mk)}_drill_data_${DRILL.month}.xlsx`); }catch(e){ console.warn('drill xlsx', e); problems.push('drill-excel'); } }
-    setStatus(problems.length ? `Downloaded, but ${problems.length} slide(s) had issues — see the file.` : `Downloaded MRM_${mShort(mk)}${TILL?'_till'+TILL:''}${SFX}.pptx (${nSl} slides).`, problems.length?'err':'ok');
+    LAST_DRILL=DRILL?{ d:DRILL, mk }:null; drillBtn();
+    if (DRILL && document.getElementById('mrmDrillX') && document.getElementById('mrmDrillX').checked){
+      /* a second automatic download right after the PPT can be blocked by the browser: the "Drill data (Excel)" button below always works */
+      await new Promise(r=>setTimeout(r,800));
+      try{ drillXlsx(DRILL, mk); }catch(e){ console.warn('drill xlsx', e); problems.push('drill-excel'); } }
+    setStatus(problems.length ? `Downloaded, but ${problems.length} slide(s) had issues — see the file.` : `Downloaded MRM_${mShort(mk)}${TILL?'_till'+TILL:''}${SFX}.pptx (${nSl} slides).${DRILL?' Drill Excel did not download? Click “Drill data (Excel)”.':''}`, problems.length?'err':'ok');
   }catch(e){ console.error(e); setStatus(e && e.message || String(e), 'err'); }
   finally{ btn.disabled=false; }
 }
