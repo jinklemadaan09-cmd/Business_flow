@@ -27,6 +27,7 @@ function onOpen() {
     .addItem('Check one GR (where is it, what got merged)', 'debugGr')
     .addItem('Check joins (how many GRs matched per step)', 'debugJoin')
     .addItem('Check date column (diagnostic)', 'debugDateColumn')
+    .addItem('GR DT check (writes GR_DT_CHECK tab)', 'GRD_dateCheckMenu')
     .addItem('Set API token', 'setApiTokenFromMenu')
     .addSubMenu(SpreadsheetApp.getUi().createMenu('Users (dashboard sign-in)')
       .addItem('Add / reset user (emails password)', 'addOrResetUser')
@@ -614,6 +615,7 @@ function writeMasterSheets_(state, force, t0) {
     };
     if (SETTINGS.WRITE_MIRROR_SHEET) {
       writeTableToSheet_(SpreadsheetApp.openById(MIRROR_FILE_ID), MIRROR_SHEET_NAME, data);
+      try { GRD_dateCheck_(state); } catch (e) { Logger.log('GR_DT_CHECK failed: ' + e); }
     }
     if (SETTINGS.WRITE_LOCAL_MASTER) {
       writeTableToSheet_(SpreadsheetApp.getActiveSpreadsheet(), SHEET_NAMES.DASHBOARD_MASTER, data);
