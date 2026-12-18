@@ -1230,6 +1230,7 @@ function norm(s){ return String(s==null?'':s).toLowerCase().replace(/[^a-z0-9]/g
 function escapeHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 /* ---------------------------- GLOBAL STATE ---------------------------- */
+const HO_DEFAULT_NAMES = 'HEAD OFFICE, HO, H.O';   /* Head Office names (see hoMatcher) */
 const App = {
   rows: [], fileName: '', loadedAt: null, mapping: {}, months: [],
   dims: { loadtype:[], origin:[], origincircle:[], destname:[], destcircle:[], cngr:[], cnge:[], customer:[], company:[] },
@@ -1243,7 +1244,10 @@ const App = {
     lowGpThreshold: 1.50, highGpThreshold: 2.50, profitLowPct: 25, profitHighPct: 25,
     nbdGapMonths: (function(){ try{ const v=parseInt(localStorage.getItem('grpnl_nbd_gap_v1'),10); return v>0?v:6; }catch(e){ return 6; } })(),
     nbdWindowMonths: (function(){ try{ const v=parseInt(localStorage.getItem('grpnl_nbd_win_v2'),10); return v>0?v:1; }catch(e){ return 1; } })(),
-    nbdBaseRbd: (function(){ try{ return localStorage.getItem('grpnl_nbd_base_v1')!=='0'; }catch(e){ return true; } })()
+    nbdBaseRbd: (function(){ try{ return localStorage.getItem('grpnl_nbd_base_v1')!=='0'; }catch(e){ return true; } })(),
+    /* Head Office: excluded from every page by default (one central filter in buildRowsFromAOA) */
+    hoExclude: (function(){ try{ return localStorage.getItem('grpnl_ho_excl_v1')!=='0'; }catch(e){ return true; } })(),
+    hoNames: (function(){ try{ const v=localStorage.getItem('grpnl_ho_names_v1'); return v!=null&&v.trim()?v:HO_DEFAULT_NAMES; }catch(e){ return HO_DEFAULT_NAMES; } })()
   },
   rules: [],
   versionLog: [],
@@ -1399,6 +1403,22 @@ function autoMapHeaders(headers){
   return { mapping, missing };
 }
 
+/* ---- Head Office exclusion ----
+   A GR is Head Office when its Origin / Destination Zone, Circle, Branch (origin / destination) or Delivery Point
+   is one of the Head Office names (Calculation Controls → "Head Office names"), as a whole word:
+   "HEAD OFFICE" matches "NOIDA HEAD OFFICE"; "HO" matches "HO" or "DELHI HO" but not "HOSUR".
+   Such GRs are dropped once, here, so every page, slicer, total, drill and download leaves them out. */
+const HO_FIELDS = ['originzone','destzone','origincircle','destcircle','origin','destname','deliverypoint'];
+function hoNorm(v){ return ' '+String(v==null?'':v).toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim()+' '; }
+function hoMatcher(){
+  const st = (typeof App!=='undefined' && App.settings) || {};
+  if (st.hoExclude === false) return null;
+  const names = String(st.hoNames==null?HO_DEFAULT_NAMES:st.hoNames).split(/[,;\n]+/).map(hoNorm).filter(n=>n.trim());
+  if (!names.length) return null;
+  const memo = new Map();
+  const hit = v=>{ let h = memo.get(v); if (h===undefined){ const t = hoNorm(v); h = names.some(n=>t.includes(n)); memo.set(v,h); } return h; };
+  return row=>HO_FIELDS.some(f=>hit(row[f]));
+}
 function buildRowsFromAOA(aoa, mapping){
   const headers = aoa[0].map(h=>String(h||'').trim());
   const colIdx = {};
@@ -1409,7 +1429,8 @@ function buildRowsFromAOA(aoa, mapping){
   const monthSet = new Map();
   const dimSets = { originzone:new Set(), destzone:new Set(), origincircle:new Set(), destcircle:new Set(), origin:new Set(), destname:new Set(), deliverypoint:new Set(), grtype:new Set(), cngr:new Set(), cnge:new Set(), customer:new Set(), company:new Set() };
   const compCols = [...REV_COMPONENTS, ...EXP_COMPONENTS].map(([key])=>[key, colIdx[key]>=0 ? colIdx[key] : -1]);   // looked up once, not per GR
-  const dq = { total: aoa.length-1, invalidDate:0, blankAWeight:0, blankCWeight:0, zeroWeight:0, blankOrigin:0, blankDest:0, blankCngr:0, missingRevenue:0, missingExpense:0 };
+  const dq = { total: aoa.length-1, invalidDate:0, blankAWeight:0, blankCWeight:0, zeroWeight:0, blankOrigin:0, blankDest:0, blankCngr:0, missingRevenue:0, missingExpense:0, headOffice:0, headOfficeTotal:0, headOfficeCweight:0 };
+  const isHO = hoMatcher();
   for (let i=1;i<aoa.length;i++){
     const r = aoa[i];
     if (!r) continue;
@@ -1434,6 +1455,7 @@ function buildRowsFromAOA(aoa, mapping){
       aweight: aw, cweight: cw, freight: num(g('freight')), total: totalRev, totalexpense: totalExp
     };
     if (row.loadtype === 'SML') row.loadtype = 'LTL';
+    if (isHO && isHO(row)){ dq.headOffice++; dq.headOfficeTotal += totalRev; dq.headOfficeCweight += cw; continue; }   /* Head Office: left out everywhere */
     row.cngrtelSrc=row.cngrtel; row.cngrmailSrc=row.cngrmail; row.cngetelSrc=row.cngetel; row.cngemailSrc=row.cngemail;
     row.destcountry = dcIdx>=0 ? String(r[dcIdx]==null?'':r[dcIdx]).trim().toUpperCase() : '';   // DESTINATION COUNTRY — optional (Cross Sell)
     row.ratetype = rtIdx>=0 ? (String(r[rtIdx]==null?'':r[rtIdx]).trim().toUpperCase() || 'UNSCHEDULED') : '';   // blank rate type = UNSCHEDULED (not Tariff)
@@ -2645,6 +2667,8 @@ const SETTINGS_META = [
   ['nbdGapMonths','NBD Rules — NBD gap (months without business)','number',1,'A party becomes NBD in a month when it gave no business in the previous N months (default 6, so business in the 7th month or later = NBD). Cross Sell also looks back these N months. Saved in this browser.'],
   ['nbdWindowMonths','NBD Rules — NBD stays NBD for (months)','number',1,'Once a party becomes NBD, its business stays NBD for N months counted from that first month (default 1: first GR in Jan = NBD in Jan only, RBD from Feb). Inside this window a new zone / branch / load type is still NBD, not Cross Sell. Saved in this browser.'],
   ['nbdBaseRbd','NBD Rules — First data month is the RBD base','select-onoff',null,'On (default): the first month in the loaded data (now '+'<span data-nbd-basem>the first loaded month</span>'+') is the base month. Every party with business in it is RBD, and NBD is counted from the next month. When older data is loaded, the base month moves back by itself. Off: no base month; a GR whose look-back starts before the loaded data and finds no business is shown as Not judged. Saved in this browser.']
+  ,['hoExclude','Head Office — exclude from every report','select-onoff',null,'On (default): GRs of Head Office are left out of every page, slicer, total, drill and download. A GR is Head Office when its Origin / Destination Zone, Circle, Branch or Delivery Point contains one of the names below as a whole word. Data Quality shows how many GRs were left out. Saved in this browser.']
+  ,['hoNames','Head Office — names to match','text',null,'Comma-separated. Default: HEAD OFFICE, HO, H.O. Whole words only, so "HO" does not match HOSUR. Saved in this browser.']
 ];
 function renderSettingsForm(){
   const grid = document.getElementById('settingsGrid');
@@ -2653,6 +2677,7 @@ function renderSettingsForm(){
     if (type==='select-weight') input = `<select id="set_${key}"><option value="aweight" ${App.settings[key]==='aweight'?'selected':''}>AWeight</option><option value="cweight" ${App.settings[key]==='cweight'?'selected':''}>CWeight</option></select>`;
     else if (type==='select-bool') input = `<select id="set_${key}"><option value="false" ${!App.settings[key]?'selected':''}>Off (keep SML)</option><option value="true" ${App.settings[key]?'selected':''}>On (SML → PTL)</option></select>`;
     else if (type==='select-onoff') input = `<select id="set_${key}"><option value="true" ${App.settings[key]?'selected':''}>On</option><option value="false" ${!App.settings[key]?'selected':''}>Off</option></select>`;
+    else if (type==='text') input = `<input type="text" id="set_${key}" value="${escapeHtml(String(App.settings[key]==null?'':App.settings[key]))}">`;
     else input = `<input type="number" step="${step}" id="set_${key}" value="${App.settings[key]}">`;
     return `<div class="setting-item"><label>${label}</label>${input}<div class="hint">${hint}</div></div>`;
   }).join('');
@@ -2660,10 +2685,12 @@ function renderSettingsForm(){
 }
 document.getElementById('btnApplySettings').addEventListener('click', ()=>{
   const before = JSON.stringify(App.settings);
+  const hoBefore = App.settings.hoExclude+'|'+App.settings.hoNames;
   SETTINGS_META.forEach(([key,label,type])=>{
     const el = document.getElementById('set_'+key);
     if (!el) return;
     if (type==='select-weight') App.settings[key] = el.value;
+    else if (type==='text') App.settings[key] = String(el.value||'').trim();
     else if (type==='select-bool'||type==='select-onoff') App.settings[key] = el.value==='true';
     else App.settings[key] = parseFloat(el.value)||0;
   });
@@ -2677,9 +2704,18 @@ document.getElementById('btnApplySettings').addEventListener('click', ()=>{
   App.settings.nbdWindowMonths = Math.max(1, Math.round(App.settings.nbdWindowMonths||1));
   try{ localStorage.setItem('grpnl_nbd_win_v2', String(App.settings.nbdWindowMonths)); }catch(e){}
   try{ localStorage.setItem('grpnl_nbd_base_v1', App.settings.nbdBaseRbd?'1':'0'); }catch(e){}
+  if (!App.settings.hoNames) App.settings.hoNames = HO_DEFAULT_NAMES;
+  try{ localStorage.setItem('grpnl_ho_excl_v1', App.settings.hoExclude?'1':'0'); localStorage.setItem('grpnl_ho_names_v1', App.settings.hoNames); }catch(e){}
+  const hoChanged = hoBefore !== (App.settings.hoExclude+'|'+App.settings.hoNames);
   const after = JSON.stringify(App.settings);
   if (before !== after){
     logVersion('Calculation Settings', 'v'+(App.versionLog.length+1)+'.0', 'Previous: '+before, 'Current: '+after);
+  }
+  if (hoChanged && App.pending && App.pending.aoa){   /* Head Office setting changed: rebuild the rows from the loaded data */
+    try{
+      if (App.dataSource==='live' && typeof applyToDashboard==='function') applyToDashboard(true);
+      else finalizeLoad();
+    }catch(e){ console.warn('Head Office rebuild', e); }
   }
   if (App.rows.length){
     // smlToPtl requires re-deriving loadtype on existing rows without a full re-parse
@@ -3317,7 +3353,9 @@ updateFilterVisibility();
     const stats=[['Rows Loaded',App.rows.length,false],['Invalid Dates',dq.invalidDate||0,(dq.invalidDate||0)>0],['Blank AWeight',dq.blankAWeight||0,(dq.blankAWeight||0)>0],['Blank CWeight',dq.blankCWeight||0,(dq.blankCWeight||0)>0],['Zero Weight',dq.zeroWeight||0,(dq.zeroWeight||0)>0]];
     host.innerHTML=stats.map(x=>`<div class="dq-stat ${x[2]?'warn':''}"><div class="label">${x[0]}</div><div class="value">${Number(x[1]||0).toLocaleString('en-IN')}</div></div>`).join('');
     const rows=[['Invalid dates skipped',dq.invalidDate||0],['Blank AWeight',dq.blankAWeight||0],['Blank CWeight',dq.blankCWeight||0],['Zero-weight records',dq.zeroWeight||0],['Blank Origin',dq.blankOrigin||0],['Blank Destination',dq.blankDest||0],['Blank CNGR',dq.blankCngr||0],['Missing Total Freight',dq.missingRevenue||0],['Missing Net Costing',dq.missingExpense||0]];
-    checks.innerHTML=`<table class="datatable" style="min-width:700px"><thead><tr><th style="text-align:left">Check</th><th>Records</th><th>Status</th></tr></thead><tbody>${rows.map(r=>`<tr><td style="text-align:left">${r[0]}</td><td>${Number(r[1]).toLocaleString('en-IN')}</td><td><span class="pill ${r[1]?'comp':'new'}">${r[1]?'Review':'OK'}</span></td></tr>`).join('')}</tbody></table>`;
+    const hoOn=App.settings.hoExclude!==false, hoN=dq.headOffice||0;
+    const hoRow=`<tr><td style="text-align:left">Head Office GRs left out${hoOn?' · names: '+escapeHtml(App.settings.hoNames||''):' (switched off)'}</td><td>${Number(hoN).toLocaleString('en-IN')}</td><td><span class="pill new" title="Total Freight ${fmtLacs(dq.headOfficeTotal||0)} · CWeight ${Number((dq.headOfficeCweight||0)/1000).toLocaleString('en-IN',{maximumFractionDigits:2})} T">${hoOn?(hoN?'Excluded · '+fmtLacs(dq.headOfficeTotal||0):'None found'):'Included'}</span></td></tr>`;
+    checks.innerHTML=`<table class="datatable" style="min-width:700px"><thead><tr><th style="text-align:left">Check</th><th>Records</th><th>Status</th></tr></thead><tbody>${rows.map(r=>`<tr><td style="text-align:left">${r[0]}</td><td>${Number(r[1]).toLocaleString('en-IN')}</td><td><span class="pill ${r[1]?'comp':'new'}">${r[1]?'Review':'OK'}</span></td></tr>`).join('')}${hoRow}</tbody></table>`;
     formulas.innerHTML=`<table class="datatable" style="min-width:950px"><thead><tr><th style="text-align:left">Metric</th><th style="text-align:left">Formula</th><th style="text-align:left">Definition</th></tr></thead><tbody>${DQ_FORMULAS.map(r=>`<tr><td style="text-align:left;font-weight:600">${r[0]}</td><td style="text-align:left">${r[1]}</td><td style="text-align:left">${r[2]}</td></tr>`).join('')}</tbody></table>`;
   };
 
@@ -3373,7 +3411,7 @@ updateFilterVisibility();
   };
   window.exportDataQuality=function(fmt){
     const dq=App.dataQuality||{};
-    const qrows=[['Check','Records'],['Rows Loaded',App.rows.length],['Invalid dates skipped',dq.invalidDate||0],['Blank AWeight',dq.blankAWeight||0],['Blank CWeight',dq.blankCWeight||0],['Zero-weight records',dq.zeroWeight||0],['Blank Origin',dq.blankOrigin||0],['Blank Destination',dq.blankDest||0],['Blank CNGR',dq.blankCngr||0],['Missing Total Freight',dq.missingRevenue||0],['Missing Net Costing',dq.missingExpense||0]];
+    const qrows=[['Check','Records'],['Rows Loaded',App.rows.length],['Invalid dates skipped',dq.invalidDate||0],['Blank AWeight',dq.blankAWeight||0],['Blank CWeight',dq.blankCWeight||0],['Zero-weight records',dq.zeroWeight||0],['Blank Origin',dq.blankOrigin||0],['Blank Destination',dq.blankDest||0],['Blank CNGR',dq.blankCngr||0],['Missing Total Freight',dq.missingRevenue||0],['Missing Net Costing',dq.missingExpense||0],['Head Office GRs left out',dq.headOffice||0]];
     const frows=[['Metric','Formula','Definition'],...DQ_FORMULAS];
     if(fmt==='excel') saveStructuredExcel('Data_Quality_Report.xlsx',[{name:'Data Quality',rows:qrows},{name:'Formulas',rows:frows}]);
     else saveStructuredPdf('Data_Quality_Report.pdf','GR P&L — Data Quality',qrows[0],qrows.slice(1),[]);
