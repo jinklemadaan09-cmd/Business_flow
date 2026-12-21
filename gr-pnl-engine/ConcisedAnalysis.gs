@@ -135,6 +135,7 @@ function CA_run_(force) {
   SpreadsheetApp.flush();
   var notes = CA_push_(ss.getSheetByName(CA_.SHEET), model, stamp);
   try { notes.push(DPA_run_(ss, rows, today, tz)); } catch (e) { notes.push('Daily Plan vs Actual: ' + e.message); }
+  try { notes.push(BW_run_(ss, rows, today)); } catch (e) { notes.push('Branch wise: ' + e.message); }
   props.setProperty(CA_.PROP_LAST, key);
   return 'Updated: data up to ' + CA_fmtDay_(model.dataTo) + '.' + (notes.length ? '\n' + notes.join('\n') : '');
 }
