@@ -72,7 +72,8 @@ function WT_menu_(ui) {
     .addSeparator()
     .addItem('Refresh Lost customers reactivated', 'lostReactivatedUpdate')
     .addItem('Lost customers: set history file', 'lostReactivatedSetHistory')
-    .addItem('Refresh MRM ground analysis', 'mrmGroundUpdate');
+    .addItem('Refresh MRM ground analysis', 'mrmGroundUpdate')
+    .addItem('Refresh Cross Sell Summary', 'crossSellSummaryUpdate');
 }
 
 /** Installs the daily 9 AM refresh, then refreshes the sheets. */
@@ -119,6 +120,7 @@ function WT_run_() {
     if (!hasMaster_(state)) return 'No master data yet.';
     var parts = (state.masterParts || []).slice();
     try { WT_ensureUdTrigger_(); } catch (e) { /* filters on Upscaling and Downscaling then need Refresh now */ }
+    try { XS_ensureTriggers_(); } catch (e) { /* Cross Sell Summary (CrossSellSummary.gs) then needs its own Refresh once */ }
     // read the master once; the weekly trackers and Lost customers reactivated both use it
     var all = [];
     parts.forEach(function (id) { readJsonFile_(id).rows.forEach(function (r) { all.push(r); }); });
