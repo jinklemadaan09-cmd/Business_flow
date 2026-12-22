@@ -122,3 +122,15 @@ PROCESS_LOG is only the human view; the real list of loaded files is the engine 
 At the end of every refresh the engine now puts back a row for any loaded file whose PROCESS_LOG row was
 deleted or cleared (marked "Row restored from engine"), and removes leftover rows that hold only a Status.
 Status updates now write only the cells of the files concerned, never the whole column.
+
+# Cross Sell Summary (`CrossSellSummary.gs`)
+Fills the Google Sheet **Cross Sell Summary** from the engine data (same rows and Name Groups as the dashboard).
+- **Summary** tab: filters in row 3 (SCOT, week table mode, base month, comparison month, from day, till day), then the combined
+  summary, week on week, month comparison by customer and week on week by customer. Till day `Auto` = last data day.
+- **Customer List** tab: SCOT, Customer, Match as (Consignor / Consignee). A new line shows in every table about 2 minutes later.
+  The 4th column says which dashboard names were found and lists same-looking names that are not merged yet.
+  First run fills it from the sheet's own SCOT tabs; those tabs are never changed.
+- Cross sell = dashboard rule at zone, circle and branch level, FTL / LTL and country, 6 months back. For consignees a new
+  booking branch counts too (`XS_.BOOKING_BRANCH`). A GR that is in two SCOTs' lists is counted once in the combined total.
+- Refresh: every 2 hours when something changed, and **GR Reports > Refresh Cross Sell Summary**. The first run installs its
+  triggers. The engine's account needs Editor access to the sheet.
