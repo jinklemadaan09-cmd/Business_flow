@@ -13158,7 +13158,7 @@ table.bv-t tr.oth td{background:#f4f6f9;font-weight:600}
 table.bv-t tr.lv1 td{background:#f4f9fd}table.bv-t tr.lv2 td{background:#fbf8ef}
 .bv-ef{text-align:left!important;font-size:12px!important;line-height:1.4;color:#3c4a5a;min-width:200px}
 .bv-pm{display:inline-block;width:18px;color:#1a6fc4;font-weight:800;cursor:pointer;background:none;border:0;padding:0;font-size:15px;text-align:left}
-.bv-mv{display:flex;gap:9px;align-items:center;text-align:left;font-size:12.5px;line-height:1.5}.bv-mv>b{min-width:50px;font-size:13.5px}.bv-mv .bv-lk{color:#1c2733;font-weight:500;text-align:left}.bv-mv .bv-lk:hover{color:#1a6fc4}
+.bv-mv{display:flex;gap:9px;align-items:center;text-align:left;font-size:12.5px;line-height:1.5}.bv-mv>b{min-width:62px;flex:none;font-size:13.5px}.bv-mv .bv-lk{color:#1a6fc4;font-weight:500;text-align:left}.bv-mv .bv-lk[data-s]{font-weight:700}.bv-mv div>b{white-space:nowrap}.bv-t10{display:block;margin-top:3px;border:1px solid #c5d3e3;background:#fff;color:#1a6fc4;border-radius:6px;padding:1px 6px;font:700 10.5px inherit;font-family:inherit;white-space:nowrap;cursor:pointer}.bv-t10:hover{border-color:#1a6fc4}.bv-mv .bv-lk:hover{color:#1a6fc4}
 .bv-up{background:#f3fbf6!important}.bv-dn{background:#fef6f5!important}
 .bv-one{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;color:#a9700a;background:#fdf3e0;border-radius:8px;padding:1px 7px}
 .bv-seg{display:inline-flex;border:1px solid #c7d0db;border-radius:6px;overflow:hidden}.bv-seg button{border:0;background:#fff;color:#0b2545;font-weight:600;font-size:12px;padding:5px 13px;cursor:pointer}.bv-seg button.on{background:#0b2545;color:#fff}
@@ -13224,13 +13224,23 @@ tab.addEventListener('click',()=>{
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active')); tab.classList.add('active');
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active')); page.classList.add('active');
   try{ updateFilterVisibility(); }catch(e){}
-  sync(); try{ if(window.GRArcFY) GRArcFY.load(); }catch(e){}   /* months of this FY kept in the archive are needed here */
+  sync(); wantOld();
   (window.renderActivePage||render)();
 });
 document.addEventListener('click',e=>{ const t=e.target.closest&&e.target.closest('.tab[data-page]'); if(t) setTimeout(sync,0); });
 const prev=window.renderActivePage;
 window.renderActivePage=function(){ if(on()){ sync(); return render(); } return prev.apply(this,arguments); };
 try{ renderActivePage=window.renderActivePage; }catch(e){}
+
+/* this page needs the older months (range, Regular / New / lost), so the ones kept in the archive load by
+   themselves, once. The archive list can arrive a few seconds after the page opens, so look for it a while. */
+let oldAsked=false, oldTimer=0;
+function askOld(){
+  const Y=window.GRYear&&GRYear.S; if(oldAsked||!Y||!on()||!App.rows||!App.rows.length||Y.arcBusy||!Y.loadFrozen||!(Y.frozenMiss||[]).length) return;
+  oldAsked=true; const q=Y.loadFrozen(); render();
+  if(q&&q.then) q.then(()=>{ if(on()) render(); });
+}
+function wantOld(){ if(oldAsked||oldTimer) return; let n=0; oldTimer=setInterval(()=>{ askOld(); if(oldAsked||++n>60){ clearInterval(oldTimer); oldTimer=0; } },1000); }
 
 /* ---------------- data prepared once per load ---------------- */
 let D=null;
@@ -13324,7 +13334,7 @@ function groups(){ const lim='above '+S.limit+'%'; return [
 function status(v,lo,hi,g){ if(v==null||lo==null) return ['–','m','#8a93a1']; let q=hi>lo?(v-lo)/(hi-lo):v>hi?2:v<lo?-1:.5;
   if(!g) return q>=0&&q<=1?['In range','g','#1a7f42']:['Out of range','r','#c0392b']; if(g<0) q=1-q;
   return q>1?['Best','g','#1a7f42']:q<0?['Watch','r','#c0392b']:q>=2/3?['Strong','g','#1a7f42']:q>=1/3?['Middle','m','#1a6fc4']:['Weak','a','#a9700a']; }
-const range=v=>{ const x=v.filter(q=>q!=null); return x.length?[Math.min(...x),Math.max(...x)]:[null,null]; };
+const range=v=>{ const x=v.filter(q=>q!=null); return x.length>=3?[Math.min(...x),Math.max(...x)]:[null,null]; };   /* fewer than 3 months is not a range */
 function rangeBar(v,lo,hi,g,col,W){ if(v==null||lo==null) return ''; let a=Math.min(lo,v), z=Math.max(hi,v); const e=(z-a)*.08||1; a-=e; z+=e; const q=u=>(u-a)/(z-a)*W, w=q(hi)-q(lo), cs=g>0?['#f6bdb6','#dfe5ec','#a9dcb9']:g<0?['#a9dcb9','#dfe5ec','#f6bdb6']:['#a9dcb9','#a9dcb9','#a9dcb9'];
   return `<svg width="${W}" height="17" style="display:block;margin:auto">${cs.map((c,n)=>`<rect x="${(q(lo)+w/3*n).toFixed(1)}" y="5" width="${(w/3+.3).toFixed(1)}" height="8" fill="${c}"/>`).join('')}<circle cx="${q(v).toFixed(1)}" cy="9" r="6" fill="${col}" stroke="#fff" stroke-width="2"/></svg>`; }
 function spark(v,col){ const x=v.filter(q=>q!=null); if(x.length<2) return ''; const a=Math.min(...x), z=Math.max(...x), W=150, y=u=>z>a?34-(u-a)/(z-a)*26:21, pt=v.map((u,i)=>u==null?null:[8+i*(W-16)/(v.length-1),y(u)]).filter(Boolean), l=pt.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' '), e=pt[pt.length-1];
@@ -13373,7 +13383,11 @@ function render(){
    <label title="Same days in every month. ${X.part?'The latest loaded day is left out because it is still being booked.':''}">Days 1 to <input type="number" min="1" max="31" value="${Math.min(X.n,31)}" data-bvs="day"></label>
    <label>Discount limit <select data-bvs="limit">${[...new Set([10,15,20,25,30,35,40,S.limit])].sort((a,b)=>a-b).map(v=>`<option value="${v}"${v===S.limit?' selected':''}>${v}%</option>`).join('')}</select></label>
    <span class="bv-s">Normal range = the 6 months before ${ml(X.c)}, same days</span></div>`;
-  if(miss||fz.length) h+=`<div class="bv-note">${miss?`Regular, New, Reactivated and lost accounts need the 6 months before each month. Those months are not all loaded, so these numbers are shown as "–".`:`Some older months are not loaded (${esc(fz.join(', '))}), so the range and account types may be incomplete.`}${fz.length?`<button type="button" data-bv="load">${GRYear.S.arcBusy?'Loading…':'Load them'}</button>`:''}</div>`;
+  const Y=(window.GRYear&&GRYear.S)||{}, load=fz.length?`<button type="button" data-bv="load">Load again</button>`:'';
+  if(Y.arcBusy) h+='<div class="bv-note"><b>Loading older months…</b> Range, Regular, New, Reactivated and lost accounts fill in by themselves when this is done.</div>';
+  else if(miss||fz.length) h+=`<div class="bv-note">${miss?'Range, Regular, New, Reactivated and lost accounts need the 6 months before each month. Those months are not all loaded, so these are shown as "–".':`Some older months are not loaded (${esc(fz.join(', '))}), so account types may be incomplete.`}${Y.arcMsg?' '+esc(Y.arcMsg)+'.':''}${window.GR_API_URL?'':' The dashboard website has the older months.'}${load}</div>`;
+  const noD=[X.b,X.c].filter(m=>hasM(m)&&!D.maxDisc[m-D.lo]);
+  if(noD.length) h+=`<div class="bv-note">No discount in the data for <b>${noD.map(ml).join(' and ')}</b>, so Discount is shown as "–". Add that month's discount report to the discount folder.</div>`;
   h+=say(res,A,B)+cards(A,B,hist)+build(A,B)+`<div class="bv-two">${bridge(A,B)}${lost(A)}</div>`+zones(A)+table(G,res);
   page.innerHTML=h;
 }
@@ -13414,7 +13428,7 @@ function moves(e,up){ let t=0,a=null,av=0; e.acc.forEach((v,p)=>{ if(up?v>0:v<0)
   const c=up?'bv-gr':'bv-rd', f=v=>`<b class="${c}">${sg(v,L)}</b>`, K=`data-l="${e.l}" data-k="${esc(e.k)}"`, ok=v=>Math.abs(v)>=5e3, o=[];
   if(ok(sv)) o.push(`<button type="button" class="bv-lk" data-bv="top" ${K} data-s="${s}" title="Top accounts of ${SEG[s]}">${SEG[s]}</button> ${f(sv)}`);
   if(a!=null&&ok(av)) o.push(`<button type="button" class="bv-lk" data-bv="acc" ${K} data-p="${a}" title="${esc(D.name[a])} · open GRs">${esc(cut(pn(D.name[a]),26))}</button> ${f(av)}`);
-  e[up?'topUp':'topDn']=av; return `<div class="bv-mv"><b class="${c}">${sg(t,L)}</b><div>${o.join('<br>')||'–'}</div></div>`; }
+  e[up?'topUp':'topDn']=av; return `<div class="bv-mv"><b class="${c}">${sg(t,L)}${o.length?`<button type="button" class="bv-t10" data-bv="top" ${K} title="Top 10 accounts that went up and down here">Top 10 ▸</button>`:''}</b><div>${o.join('<br>')||'–'}</div></div>`; }
 function zrow(e,lv,exp){ const d=e.y-e.x, [lo,hi]=range(e.h.map((v,i)=>hasM(X.H[i])?v:null)), st=status(e.y,lo,hi,1), up=moves(e,1), dn=moves(e,0), one=d>=5e5&&e.topUp>=d/2, nm=[tn(e.z),tn(e.c),tn(e.o)][e.l], ks=exp?`<button type="button" class="bv-pm" data-bv="exp" data-k="${esc(e.k)}" aria-label="${S.open.has(e.k)?'Close':'Open'}">${S.open.has(e.k)?'−':'+'}</button>`:'<span class="bv-pm"></span>';
   const K=`data-l="${e.l}" data-k="${esc(e.k)}"`;
   return `<tr class="lv${lv}"><td class="l" style="padding-left:${10+lv*22}px;white-space:nowrap">${ks}<button type="button" class="bv-lk" style="color:#0b2545" data-bv="top" ${K} title="Top accounts">${esc(nm)}</button>${one?'<span class="bv-one" title="Half or more of the growth is one account">1 account</span>':''}</td><td>${L(e.x)}</td><td class="now">${L(e.y)}</td><td><b class="${upd(d)}">${sg(d,L)}</b></td><td><b class="${upd(d)}">${e.x>=1e5?sg(d/e.x*100,v=>nf(v,0))+'%':'–'}</b></td><td>${rangeBar(e.y,lo,hi,1,st[2],120)}</td><td><span class="bv-b ${st[1]}">${st[0]}</span></td>
@@ -13424,7 +13438,7 @@ function zones(A){ Z=zoneData(); const by=(l,f)=>[...Z[l].values()].filter(e=>(!
   else by(LV[S.view]).forEach(e=>{ r+=zrow(e,0,0); });
   const d=A.total-X.B.total, sD=A.D, sB=A.B;
   r+=`<tr class="tot"><td class="l">TOTAL</td><td>${L(X.B.total)}</td><td>${L(A.total)}</td><td>${sg(d,L)}</td><td>${X.B.total?sg(d/X.B.total*100,v=>nf(v,0))+'%':'–'}</td><td></td><td></td><td style="white-space:nowrap">${P(div(A.gp,A.total)*100)}<br><small>${ms(X.b)} ${P(div(X.B.gp,X.B.total)*100)}</small></td><td>${sB?P(sD/sB*100):'–'}</td><td>${A.j?L(A.c[1]):'–'}</td><td>${A.j?L(A.c[3]+A.c[4]):'–'}</td><td>${I(A.cngr)}</td><td style="white-space:nowrap">${A.j?`${I(A.nil.length)} · ₹${L(A.nilL)} L`:'–'}</td><td></td><td></td></tr>`;
-  return panel('4. Which zone, circle and branch moved?',`${X.cl} vs ${X.bl}, ₹ Lacs · click + to open Zone → Circle → Branch · click a name, product or account for details`,`<div class="bv-tw"><table class="bv-t"><thead><tr><th class="l">Zone / Circle / Branch</th><th>${ms(X.b)}</th><th class="now">${ms(X.c)}</th><th>Change</th><th>%</th><th>Place in range</th><th>Status</th><th>GP%${X.part?`<small>${ms(X.c)} not final</small>`:''}</th><th>Disc. %${X.dn<X.n?`<small>day 1-${X.dn}</small>`:''}</th><th>Regular</th><th>New + react.</th><th>Active cons.</th><th>At risk<small>accounts · /month</small></th><th class="l bv-gr">▲ What went up<small>total up · top product · top account</small></th><th class="l bv-rd">▼ What went down<small>total down · top product · top account</small></th></tr></thead><tbody>${r}</tbody></table></div>
+  return panel('4. Which zone, circle and branch moved?',`${X.cl} vs ${X.bl}, ₹ Lacs · click + to open Zone → Circle → Branch · Top 10 or a product name = its top accounts · account name = its GRs`,`<div class="bv-tw"><table class="bv-t"><thead><tr><th class="l">Zone / Circle / Branch</th><th>${ms(X.b)}</th><th class="now">${ms(X.c)}</th><th>Change</th><th>%</th><th>Place in range</th><th>Status</th><th>GP%${X.part?`<small>${ms(X.c)} not final</small>`:''}</th><th>Disc. %${X.dn<X.n?`<small>day 1-${X.dn}</small>`:''}</th><th>Regular</th><th>New + react.</th><th>Active cons.</th><th>At risk<small>accounts · /month</small></th><th class="l bv-gr">▲ What went up<small>total up · top product · top account</small></th><th class="l bv-rd">▼ What went down<small>total down · top product · top account</small></th></tr></thead><tbody>${r}</tbody></table></div>
    <div class="bv-foot">${X.part?`${ml(X.c)} GP% is not final, its costs are still being posted. `:''}At risk = regular accounts with nothing in ${ms(X.c)}${X.part?' so far':''}, amount = their 6-month average, shown at the branch where they book most. Range uses today's zone and circle of each branch. Up and down = accounts that gave more or less than ${ms(X.b)}; the two add up to Change. One consignor can book in more than one zone, so active consignors do not add to the total.</div>`,
    `<div class="bv-seg">${['zone','circle','branch'].map(v=>`<button type="button" data-bv="view" data-v="${v}" class="${S.view===v?'on':''}">${tn(v)}</button>`).join('')}</div>`); }
 
