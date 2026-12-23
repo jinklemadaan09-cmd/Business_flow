@@ -2556,6 +2556,9 @@ const METRIC_DEFS = [
   ['Cross Sell','RBD party + a destination zone / circle / branch, load type (FTL ↔ LTL) or destination country not used in the previous N months','The party gave business in the previous N months (so it is not NBD), but this GR goes to a destination zone, destination branch, load type or destination country (DESTINATION COUNTRY column, used as it is; a blank value is not checked) that the party did not use in those N months. The destination is judged at the Check within level: Pan India / Zone → new destination zone, Circle → new destination circle, Branch → new destination branch (FTL ↔ LTL and country at every level). Every GR is NBD or RBD; Cross Sell is the part of RBD where the party started something new, so it is checked only after the NBD window ends. N = NBD gap setting.','—','—','tag'],
   ['Lost','No business for more than N months (N = NBD gap, default 6), counted by calendar month','A party (consignor / consignee / customer) is Lost in the month after it has gone N full months without business: last business month + N + 1 (last business Apr, N 6 → Lost in Nov). Months are counted by month, not by GR date. If the party books again in that month it is NBD instead, and RBD from the next month. Shown as the Lost column in the NBD / RBD tables (Yield Analysis and MoM), not added to Total. Checked within the selected Pan India / Zone / Circle / Branch. The zone / branch / destination of a Lost party is taken from its last business month.','Months with business','—','tag'],
   ['Freight lost / month','SUM(Total Freight in its last N months) ÷ Active Months in those N months','The average monthly Total Freight a Lost party gave while it was active, in the N months up to its last business month (N = NBD gap). Shows how much monthly business stopped.','Total Freight','Active Months','₹'],
+  ['Business View · account types','Regular / Other repeat / Reactivated / New, judged for each month from the 6 months before it','Consignor clubbed by PAN. Regular = booked in 3 or more of the 6 months before and gave ₹1 L or more a month on average over those 6 months. Other repeat = booked in those 6 months but not Regular. Reactivated = nothing in those 6 months, business before that. New = no earlier business in the loaded data. The four always add up to Total Freight.','Total Freight','—','tag'],
+  ['Business View · at risk / lost','Regular accounts with no business; amount = SUM(Total Freight of the 6 months before) ÷ 6','At risk = Regular, nothing booked in the comparison month so far. Lost regular = Regular, nothing in the full month before it. Fully lost = any consignor with no business for 6 months; its amount is the average of its active months. Shown at the branch where the account booked most. This is separate from the NBD / RBD Lost rule.','Total Freight','6 months','₹'],
+  ['Business View · status','Place of the month inside the lowest to highest value of the 6 months before it (same days)','Strong / Middle / Weak = best, middle or worst third of the range. Best = outside it on the good side, Watch = outside it on the bad side. For indicators that should stay constant: In range / Out of range.','—','—','tag'],
   ['Half-Yearly Business','SUM(Total Freight) per half-year: H1 = Apr–Sep, H2 = Oct–Mar of each financial year','Yield Analysis → Half-Yearly Business table. Columns show the current and the previous financial year. A half-year with no loaded data shows "–" (for example 2025-26 until that data is loaded) and fills in by itself once the data is in the master. Ignores the Month / Date filter; all other slicers apply.','Total Freight','—','₹'],
   ['Upscale / Downscale','Comparison Month Total Freight − Base Month Total Freight','MoM Performance → MoM Analysis table (tick it in Measures; filter it with Business Trend). Judged on Total Freight of each row (the Hierarchy Levels picked). Higher in the Comparison Month = Upscale, lower = Downscale, equal to the shown precision (under ₹0.01 Lacs or 0.05 % apart) = Flat, no business in the Base Month = New, no business in the Comparison Month = Lost.','Total Freight (Comparison Month)','Total Freight (Base Month)','tag'],
   ['Uptrade / Downtrade','Avg / month current half vs Avg / month previous half','Avg / month = half-year Total Freight ÷ completed months of that half that are in the loaded data (the running calendar month is not counted, so a few days of the month do not pull the average down; its freight is still in the half-year total). Current half = the latest half-year with at least one completed month; previous half = the half-year before it. Compare = Custom: Period A (base) and Period B (compare) are the From / To months you pick, and each Avg / month uses the completed months of that period, so the two periods can be of different length. Higher = Uptrade, lower = Downtrade, equal to the shown precision (under ₹0.01 Lacs or 0.05 % apart) = Flat, no business in the previous half = New, no business in the current half = No business.','Avg / month current half','Avg / month previous half','tag'],
@@ -13111,6 +13114,385 @@ function renderWatch(body){
 }
 
 window.renderDiscountAdvisor = render;
+})();
+</script>
+
+<style id="bvCss">
+/* 3 · Business View */
+body.bv-on #fgGlobalMonth,body.bv-on #fgBaseMonth,body.bv-on #fgCompMonth,body.bv-on #fgGrnoGroup,body.bv-on .f-group:has(#dateFrom),body.bv-on .f-group:has(#dateTo){display:none!important}
+#page-bview{color:#1c2733}
+.bv-gr{color:#1a7f42}.bv-rd{color:#c0392b}.bv-mu{color:#6b7686}
+.bv-ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bv-ctl label{display:flex;gap:6px;align-items:center;background:#fff;border:1px solid #c7d0db;border-radius:7px;padding:5px 10px;font-size:12.5px;color:#4b5868}
+.bv-ctl select,.bv-ctl input{border:0;background:transparent;font:inherit;font-weight:700;color:#0b2545;outline:none}
+.bv-ctl input{width:44px}.bv-ctl label:focus-within{border-color:#1a6fc4;box-shadow:0 0 0 2px #eaf3fc}
+.bv-note{background:#fdf3e0;border:1px solid #f0dcb0;color:#6d4a08;border-radius:8px;padding:9px 14px;margin-bottom:12px;font-size:13px}
+.bv-note button{margin-left:10px;border:1px solid #a9700a;background:#fff;color:#a9700a;font-weight:700;border-radius:6px;padding:3px 10px;cursor:pointer}
+.bv-say{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+.bv-say div{border-radius:8px;padding:10px 14px;line-height:1.5;font-size:13.5px}.bv-say b{display:block;font-size:11px;text-transform:uppercase}
+.bv-cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}
+.bv-card{background:#fff;border:1px solid #dde3ea;border-left:3px solid #1a6fc4;border-radius:7px;padding:11px 14px}
+.bv-card h3,.bv-blk h3,.bv-st h3{margin:0;font-size:11px;text-transform:uppercase;color:#0b2545;font-weight:800}
+.bv-v{font-size:22px;font-weight:700;color:#0b2545;margin:3px 0;white-space:nowrap}
+.bv-s{font-size:12.5px;color:#6b7686;line-height:1.5}
+.bv-eq{display:flex;gap:10px;align-items:stretch}.bv-eq>i{align-self:center;font-style:normal;font-size:22px;font-weight:700;color:#6b7686}
+.bv-blk{flex:1;border:1px solid #dde3ea;border-top:4px solid #1a6fc4;border-radius:7px;padding:10px 13px;min-width:0}
+.bv-blk.t{flex:.75;background:#0b2545;border-color:#0b2545;color:#fff;align-self:center}.bv-blk.t h3,.bv-blk.t .bv-v,.bv-blk.t .bv-s{color:#fff}
+.bv-two{display:grid;grid-template-columns:1fr 1fr;gap:14px}.bv-two>.panel{margin-bottom:14px}
+.bv-st{border-left:5px solid;background:#f9fafc;border-radius:5px;padding:9px 14px;margin-bottom:10px}
+.bv-st .bv-v{font-size:18px}
+.bv-lk{color:#1a6fc4;font-weight:700;cursor:pointer;background:none;border:0;padding:0;font-size:inherit;font-family:inherit}.bv-lk:hover{text-decoration:underline}
+.bv-b{display:inline-block;border-radius:11px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.bv-b.g{background:#e7f6ec;color:#1a7f42}.bv-b.r{background:#fdecea;color:#c0392b}.bv-b.a{background:#fdf3e0;color:#a9700a}.bv-b.m{background:#edf1f6;color:#4b5868}
+.bv-tw{overflow-x:auto}
+table.bv-t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.bv-t th{background:#eaf3fc!important;color:#0b2545!important;font-size:11.5px;font-weight:700;padding:8px 6px;text-align:center;border-bottom:1px solid #dde3ea;position:static;white-space:normal}
+table.bv-t th.now{background:#0b2545!important;color:#fff!important}
+table.bv-t td{padding:7px 6px;text-align:center;border-bottom:1px solid #e6ebf0;font-size:13px}
+table.bv-t th.l{text-align:left!important}table.bv-t .l{text-align:left}table.bv-t .v29-xlf-btn,table.bv-t th .col-filter-icon{display:none!important}table.bv-t .bv-rd.bv-lk{color:#c0392b;white-space:nowrap}table.bv-t td.l{font-weight:600}
+table.bv-t td.l small,table.bv-t th small{display:block;font-weight:400;font-size:11px;color:#8a93a1}
+table.bv-t td.now{font-weight:800;color:#0b2545;background:#f4f9fd}
+table.bv-t tbody tr:hover td{background:#f4f9fd}
+table.bv-t tr.tot td{background:#e6edf6!important;font-weight:800;border-top:2px solid #0b2545}
+table.bv-t tr.oth td{background:#f4f6f9;font-weight:600}
+table.bv-t tr.lv1 td{background:#f4f9fd}table.bv-t tr.lv2 td{background:#fbf8ef}
+.bv-ef{text-align:left!important;font-size:12px!important;line-height:1.4;color:#3c4a5a;min-width:200px}
+.bv-pm{display:inline-block;width:18px;color:#1a6fc4;font-weight:800;cursor:pointer;background:none;border:0;padding:0;font-size:15px;text-align:left}
+.bv-mv{display:flex;gap:9px;align-items:center;text-align:left;font-size:12.5px;line-height:1.5}.bv-mv>b{min-width:50px;font-size:13.5px}.bv-mv .bv-lk{color:#1c2733;font-weight:500;text-align:left}.bv-mv .bv-lk:hover{color:#1a6fc4}
+.bv-up{background:#f3fbf6!important}.bv-dn{background:#fef6f5!important}
+.bv-one{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;color:#a9700a;background:#fdf3e0;border-radius:8px;padding:1px 7px}
+.bv-seg{display:inline-flex;border:1px solid #c7d0db;border-radius:6px;overflow:hidden}.bv-seg button{border:0;background:#fff;color:#0b2545;font-weight:600;font-size:12px;padding:5px 13px;cursor:pointer}.bv-seg button.on{background:#0b2545;color:#fff}
+.bv-gh{display:flex;justify-content:space-between;align-items:center;color:#fff;font-weight:700;font-size:14px;padding:9px 16px;border-radius:7px 7px 0 0;margin-top:12px}
+.bv-gh span span{background:rgba(255,255,255,.2);border-radius:10px;padding:2px 10px;margin-left:6px;font-size:12px}
+.bv-ends{display:flex;justify-content:space-between;font-size:11px;color:#8a93a1;width:140px;margin:auto}
+.bv-foot{font-size:12px;color:#6b7686;line-height:1.55;margin-top:10px}
+#bvModal{position:fixed;inset:0;background:rgba(11,37,69,.45);z-index:5000;display:none;align-items:flex-start;justify-content:center;padding:32px 20px;overflow:auto}
+#bvModal.open{display:flex}#bvModal .bx{background:#f3f5f8;border-radius:10px;padding:18px 20px;width:min(1240px,100%);color:#1c2733;font-size:13px}
+#bvModal .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:12px}#bvModal h2{margin:2px 0;font-size:19px;color:#0b2545}
+#bvModal .act{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.bv-btn{border:1px solid #c7d0db;background:#fff;color:#0b2545;font-weight:600;font-size:12px;border-radius:6px;padding:5px 12px;cursor:pointer}
+.bv-p{background:#fff;border:1px solid #dde3ea;border-radius:8px;overflow:hidden;margin-bottom:12px}.bv-p>h4{margin:0;background:#0b2545;color:#fff;padding:9px 14px;font-size:14px}.bv-p>h4 small{font-weight:400;opacity:.8;margin-left:6px}.bv-p>.in{padding:12px 14px}
+.bv-chip{display:inline-block;background:#fff;border:1px solid #dbe2ea;border-radius:16px;padding:4px 12px;margin:3px 6px 3px 0;font-size:12.5px}
+.bv-bar{display:flex;align-items:center;gap:8px}.bv-bar i{display:block;height:11px;border-radius:3px}
+#page-bview svg text,#bvModal svg text{font-family:inherit}
+@media(max-width:1150px){.bv-cards{grid-template-columns:repeat(3,1fr)}.bv-two{grid-template-columns:1fr}.bv-eq{flex-wrap:wrap}.bv-blk{flex:1 1 200px}}
+@media(max-width:700px){.bv-cards{grid-template-columns:1fr 1fr}.bv-say{grid-template-columns:1fr}}
+</style>
+<script id="bvJs">
+(function(){
+'use strict';
+if (window.__bview) return; window.__bview = 1;
+/* ======================================================================
+   3 · Business View
+   Compares one month with another on the same days, against the 6 months before it.
+   Party = consignor clubbed by PAN (CONSIGNOR UNIQUE ID); a name without PAN stays its own party.
+   Type of a party in month m (from full months, all loaded GRs):
+     Regular      booked in 3+ of the 6 months before m and 6-month average >= 1 Lac
+     Other repeat booked in those 6 months, not Regular
+     Reactivated  nothing in those 6 months, business before that
+     New          no earlier business in the loaded data
+   Zone / circle of a branch = the one on its latest GR, so a branch moved to another zone keeps its history.
+   Every ratio is sum / sum. GP = Total Freight - Net Costing, same as the other tabs.
+   ====================================================================== */
+const REG_MONTHS=3, REG_AVG=1e5, BACK=6;
+const SEG=['Nepal LTL','NE LTL','Bhutan','Express','Domestic FTL','NE FTL','Nepal FTL','Domestic LTL','Bangladesh'];
+const CATS=['','regular','small','react','new'];
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mi=k=>{ const p=String(k).split('-'); return (+p[0])*12+(+p[1])-1; };
+const mk=i=>Math.floor(i/12)+'-'+String(i%12+1).padStart(2,'0');
+const ms=i=>MN[i%12], ml=i=>MN[i%12]+'-'+String(Math.floor(i/12)).slice(2);
+const dim=i=>new Date(Math.floor(i/12),i%12+1,0).getDate();
+const nf=(v,d)=>Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const L=v=>nf(v/1e5,1), I=v=>nf(Math.round(v||0),0), P=v=>nf(v,1)+'%';
+const sg=(v,f)=>(v<0?'−':'+')+f(Math.abs(v));
+const div=(a,b)=>Math.abs(b)<1e-9?0:a/b;
+const blank=v=>!v||v==='UNSPECIFIED';
+const S={ base:null, comp:null, day:null, limit:30, view:'zone', open:new Set() };
+try{ const v=parseFloat(localStorage.getItem('grpnl_bv_limit')); if(v>0&&v<100) S.limit=v; }catch(e){}
+
+/* ---------------- tab + page ---------------- */
+const momTab=document.querySelector('.tab[data-page="mom"]'); if(!momTab) return;
+const tab=document.createElement('button'); tab.className='tab'; tab.setAttribute('data-page','bview'); tab.textContent='3 · Business View';
+momTab.after(tab);
+[['rc',4],['trend',5],['gr',6],['lanes',7],['dadv',8],['def',9],['dq',10]].forEach(([p,n])=>{ const b=document.querySelector(`.tab[data-page="${p}"]`); if(b) b.textContent=b.textContent.replace(/^\s*\d+\s*·/,n+' ·'); });
+const page=document.createElement('section'); page.className='page'; page.id='page-bview';
+document.getElementById('page-mom').after(page);
+const on=()=>tab.classList.contains('active');
+const sync=()=>document.body.classList.toggle('bv-on',on());
+tab.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active')); tab.classList.add('active');
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active')); page.classList.add('active');
+  try{ updateFilterVisibility(); }catch(e){}
+  sync(); try{ if(window.GRArcFY) GRArcFY.load(); }catch(e){}   /* months of this FY kept in the archive are needed here */
+  (window.renderActivePage||render)();
+});
+document.addEventListener('click',e=>{ const t=e.target.closest&&e.target.closest('.tab[data-page]'); if(t) setTimeout(sync,0); });
+const prev=window.renderActivePage;
+window.renderActivePage=function(){ if(on()){ sync(); return render(); } return prev.apply(this,arguments); };
+try{ renderActivePage=window.renderActivePage; }catch(e){}
+
+/* ---------------- data prepared once per load ---------------- */
+let D=null;
+function prep(){
+  const rows=App.rows||[], dm=App.discount&&App.discount.map;
+  if(D&&D.rows===rows&&D.dm===dm&&D.ver===(window.GRDataVer||0)) return D;
+  const n=rows.length, x={rows,dm,ver:window.GRDataVer||0,pid:new Int32Array(n),m:new Int32Array(n),day:new Uint8Array(n),seg:new Uint8Array(n),d:new Float64Array(n),b:new Float64Array(n)};
+  const pc=new Map();
+  for(const r of rows) if(r.cngrpan&&r.cngrpan.length>=10){ let c=pc.get(r.cngr); if(!c) pc.set(r.cngr,c=new Map()); c.set(r.cngrpan,(c.get(r.cngrpan)||0)+1); }
+  const pan=new Map(); pc.forEach((c,k)=>{ let b='',q=0; c.forEach((v,p)=>{ if(v>q){ q=v; b=p; } }); pan.set(k,b); });
+  const ids=new Map(); x.name=[]; x.nt=[]; x.tel=[]; x.none=new Set(); x.loc=new Map(); let lo=Infinity, hi=-Infinity;
+  for(let i=0;i<n;i++){ const r=rows[i], t=r.grdt.getTime(), key=pan.get(r.cngr)||r.cngr; let p=ids.get(key);
+    if(p===undefined){ p=ids.size; ids.set(key,p); x.name.push(r.cngr); x.nt.push(t); x.tel.push(''); if(blank(r.cngr)) x.none.add(p); }
+    if(t>=x.nt[p]){ x.nt[p]=t; x.name[p]=r.cngr; const c=r.cngrtel&&String(r.cngrtel).replace(/\u200B/g,''); if(c) x.tel[p]=c; }
+    const m=x.m[i]=mi(r.monthKey); if(m<lo) lo=m; if(m>hi) hi=m;
+    x.pid[i]=p; x.day[i]=r.grdt.getDate();
+    const ct=r.destcountry||(/NEPAL/.test(String(r.destzone).toUpperCase())?'NEPAL':'INDIA'), f=r.loadtype==='FTL', ne=/NORTH EAST/.test(String(r.destzone).toUpperCase());
+    x.seg[i]=SEG.indexOf(/EXPRESS/i.test(r.company)?'Express':ct==='BANGLADESH'?'Bangladesh':ct==='BHUTAN'?'Bhutan':ct==='NEPAL'?(f?'Nepal FTL':'Nepal LTL'):ne?(f?'NE FTL':'NE LTL'):(f?'Domestic FTL':'Domestic LTL'));
+    const q=dm&&dm.get(normGrno(r.grno)); if(q&&q.amt){ x.d[i]=q.amt; x.b[i]=q.beforeAmt||0; }
+    const l=x.loc.get(r.origin); if(!l||t>=l.t) x.loc.set(r.origin,{t,z:r.originzone,c:r.origincircle}); }
+  x.lo=lo; x.hi=hi; x.np=ids.size; const M=hi-lo+1;
+  x.full=Array.from({length:M},()=>new Float64Array(x.np)); x.maxDay=new Uint8Array(M); x.maxDisc=new Uint8Array(M); x.has=new Uint8Array(M);
+  for(let i=0;i<n;i++){ const j=x.m[i]-lo; x.full[j][x.pid[i]]+=rows[i].total||0; x.has[j]=1; if(x.day[i]>x.maxDay[j]) x.maxDay[j]=x.day[i]; if(x.d[i]&&x.day[i]>x.maxDisc[j]) x.maxDisc[j]=x.day[i]; }
+  x.cats=new Map(); x.cuts=new Map(); x.mains=new Map(); D=x; F=null; return x;
+}
+const judged=m=>{ for(let i=1;i<=BACK;i++) if(!hasM(m-i)) return false; return true; };
+const hasM=m=>m>=D.lo&&m<=D.hi&&!!D.has[m-D.lo];
+function catOf(m){
+  let c=D.cats.get(m); if(c) return c; const n=D.np, k=new Uint8Array(n), av=new Float64Array(n), j=m-D.lo;
+  for(let p=0;p<n;p++){ let b=0,s=0,e=false; for(let i=1;i<=BACK;i++){ const v=j-i>=0?D.full[j-i][p]:0; s+=v; if(v>0) b++; }
+    if(!b) for(let i=j-BACK-1;i>=0;i--) if(D.full[i][p]>0){ e=true; break; }
+    av[p]=s/BACK; k[p]=b>=REG_MONTHS&&av[p]>=REG_AVG&&!D.none.has(p)?1:b?2:e?3:4; }
+  c={k,av}; D.cats.set(m,c); return c;
+}
+/* business of every party in month m, day 1 to n (all GRs, no filter) */
+function cutOf(m,n){ const key=m+'|'+n; let c=D.cuts.get(key); if(c) return c; c=new Float64Array(D.np);
+  for(let i=0;i<D.rows.length;i++) if(D.m[i]===m&&D.day[i]<=n) c[D.pid[i]]+=D.rows[i].total||0; D.cuts.set(key,c); return c; }
+/* branch where a party gave most business in months a..b, with its biggest GR there */
+function mainsOf(a,b){ const key=a+'|'+b; let c=D.mains.get(key); if(c) return c; const g=new Map();
+  for(let i=0;i<D.rows.length;i++){ const m=D.m[i]; if(m<a||m>b) continue; const r=D.rows[i], p=D.pid[i]; let q=g.get(p); if(!q) g.set(p,q=new Map()); let o=q.get(r.origin); if(!o) q.set(r.origin,o={t:0,r,last:0}); o.t+=r.total||0; if((r.total||0)>(o.r.total||0)) o.r=r; if(m>o.last) o.last=m; }
+  c=new Map(); g.forEach((q,p)=>{ let t=-Infinity,w=null,last=0; q.forEach(o=>{ if(o.t>t){ t=o.t; w=o; } if(o.last>last) last=o.last; }); c.set(p,{r:w.r,last}); }); D.mains.set(key,c); return c; }
+
+/* ---------------- top filters: zone / circle use the branch's latest zone / circle ---------------- */
+let F=null;
+function filt(){
+  const f=App.filters||{}, g=Object.assign({},f,{globalMonth:'',globalMonths:[],dateFrom:null,dateTo:null,grnoSearch:''}), ru=f.__rules||{};
+  const z=!(ru.originzone&&ru.originzone.auto)&&(f.originzone||[]).length?new Set(f.originzone):null, c=!(ru.origincircle&&ru.origincircle.auto)&&(f.origincircle||[]).length?new Set(f.origincircle):null;
+  if(z) g.originzone=[]; if(c) g.origincircle=[];
+  const sig=(typeof filterSig_==='function'?filterSig_(g)+filterSig_(f.__rules||{}):Math.random())+[...(z||[])].join()+'|'+[...(c||[])].join();
+  if(F&&F.sig===sig&&F.D===D) return F;
+  const ok=r=>{ const l=D.loc.get(r.origin); return (!z||z.has(l.z))&&(!c||c.has(l.c))&&rowMatchesFilters(r,g); };
+  const by=new Map(); for(let i=0;i<D.rows.length;i++) if(ok(D.rows[i])){ let a=by.get(D.m[i]); if(!a) by.set(D.m[i],a=[]); a.push(i); }
+  return F={sig,D,ok,by,memo:new Map()};
+}
+/* everything the page needs for month m, day 1 to n (dn = last day used for discount) */
+function agg(m,n,dn){
+  const key=m+'|'+n+'|'+dn+'|'+S.limit; let a=F.memo.get(key); if(a) return a;
+  const j=judged(m), C=j?catOf(m):null, t=new Map(), ce=new Set(), cu=new Set(); let cuT=0;
+  a={m,j,total:0,gp:0,seg:new Float64Array(9),segGp:new Float64Array(9),c:[0,0,0,0,0],n:[0,0,0,0,0],D:0,B:0,deep:0,dT:0,exc:0,p:t};
+  for(const i of F.by.get(m)||[]){ const r=D.rows[i], v=r.total||0, d=D.day[i];
+    if(d<=dn){ a.dT+=v; if(D.d[i]){ a.D+=D.d[i]; a.B+=D.b[i]; if(deep(i)){ a.deep+=D.d[i]; a.exc+=D.d[i]-S.limit/100*D.b[i]; } } }
+    if(d>n) continue; const g=v-(r.totalexpense||0), s=D.seg[i];
+    a.total+=v; a.gp+=g; a.seg[s]+=v; a.segGp[s]+=g; t.set(D.pid[i],(t.get(D.pid[i])||0)+v);
+    if(!blank(r.cnge)) ce.add(r.cnge); if(!blank(r.customer)){ cu.add(r.customer); cuT+=v; } }
+  a.cngr=0; const top=[]; t.forEach((v,p)=>{ if(C) a.c[C.k[p]]+=v; if(v>0){ if(!D.none.has(p)) a.cngr++; if(C) a.n[C.k[p]]++; } top.push(v); });
+  a.cnge=ce.size; a.cust=cu.size; a.cuSh=div(cuT,a.total)*100; top.sort((x,y)=>y-x); a.top10=div(top.slice(0,10).reduce((x,y)=>x+y,0),a.total)*100;
+  a.nil=[]; a.red=[]; if(C){ const all=cutOf(m,n), mn=mainsOf(m-BACK,m-1), fr=Math.min(n,dim(m))/dim(m);
+    for(let p=0;p<D.np;p++) if(C.k[p]===1){ const isNil=all[p]<=0; if(!isNil&&all[p]>=.7*C.av[p]*fr) continue; const q=mn.get(p); if(!q||!F.ok(q.r)) continue; (isNil?a.nil:a.red).push({p,av:C.av[p],r:q.r,last:q.last}); } a.nil.sort((x,y)=>y.av-x.av); }
+  a.nilL=a.nil.reduce((s,q)=>s+q.av,0); F.memo.set(key,a); return a;
+}
+const deep=i=>D.d[i]&&D.b[i]>0&&D.d[i]/D.b[i]*100>S.limit;
+/* fully lost: business in month c-7, nothing in the 6 months after it and nothing in month c */
+function fullyLost(c){ const j=c-D.lo-BACK-1, out=[]; if(j<0||!judged(c)) return out; const mn=mainsOf(Math.max(D.lo,c-BACK*2),c-BACK-1);
+  for(let p=0;p<D.np;p++){ if(!(D.full[j][p]>0)||D.none.has(p)) continue; let s=0; for(let i=1;i<=BACK+1;i++) if(D.full[j+i]) s+=D.full[j+i][p]; if(s>0) continue;
+    let t=0,k=0; for(let i=0;i<BACK;i++) if(j-i>=0){ const v=D.full[j-i][p]; t+=v; if(v>0) k++; } const q=mn.get(p); if(q&&F.ok(q.r)) out.push({p,av:t/k,r:q.r,last:q.last}); }
+  return out.sort((a,b)=>b.av-a.av); }
+
+/* ---------------- indicators ---------------- */
+const share=k=>a=>div(a.seg[SEG.indexOf(k)],a.total)*100;
+const cat=k=>a=>a.j?a.c[k]:null;
+function groups(){ const lim='above '+S.limit+'%'; return [
+ {t:'▲  INCREASE is good',c:'#1a7f42',g:1,r:[
+  ['Freight, total','₹ Lacs','total',a=>a.total,L],['Regular accounts business','₹ Lacs · 3+ of 6 months, avg ₹1 L+','reg',cat(1),L],['Other repeat business','₹ Lacs · booked in last 6 months','small',cat(2),L],['New accounts business','₹ Lacs · first booking','new',cat(4),L],['Reactivated business','₹ Lacs · back after 6+ months','react',cat(3),L],
+  ['Active unique consignors','who sends','cngr',a=>a.cngr,I],['Active unique consignees','who receives','cnge',a=>a.cnge,I],['Active unique customers','billing party','cust',a=>a.cust,I],
+  ...['Nepal LTL','NE LTL','Bhutan','Express'].map(k=>[k+' share','% of total freight','sh:'+k,share(k),P])]},
+ {t:'▼  DECREASE is good',c:'#c0392b',g:-1,r:[
+  ['Regular accounts not booked yet','','nil',a=>a.j?a.nil.length:null,I],['Regular accounts reduced','down more than 30%','red',a=>a.j?a.red.length:null,I],
+  ['Discount amount','₹ Lacs','dA',a=>a.D,L,1],['Discount %','÷ before discount','dP',a=>div(a.D,a.B)*100,P,1],['Discount amt % of freight','÷ total freight','dF',a=>div(a.D,a.dT)*100,P,1],['Discount given '+lim,'% of discount ₹','dX',a=>div(a.deep,a.D)*100,P,1],
+  ...['Domestic FTL','NE FTL'].map(k=>[k+' share','% of total freight','sh:'+k,share(k),P])]},
+ {t:'●  CONSTANT is good (stay inside the range)',c:'#a9700a',g:0,r:[...['Nepal FTL','Domestic LTL','Bangladesh'].map(k=>[k+' share','% of total freight','sh:'+k,share(k),P]),['Top 10 consignors share','% of total freight','top10',a=>a.top10,P]]}]; }
+function status(v,lo,hi,g){ if(v==null||lo==null) return ['–','m','#8a93a1']; let q=hi>lo?(v-lo)/(hi-lo):v>hi?2:v<lo?-1:.5;
+  if(!g) return q>=0&&q<=1?['In range','g','#1a7f42']:['Out of range','r','#c0392b']; if(g<0) q=1-q;
+  return q>1?['Best','g','#1a7f42']:q<0?['Watch','r','#c0392b']:q>=2/3?['Strong','g','#1a7f42']:q>=1/3?['Middle','m','#1a6fc4']:['Weak','a','#a9700a']; }
+const range=v=>{ const x=v.filter(q=>q!=null); return x.length?[Math.min(...x),Math.max(...x)]:[null,null]; };
+function rangeBar(v,lo,hi,g,col,W){ if(v==null||lo==null) return ''; let a=Math.min(lo,v), z=Math.max(hi,v); const e=(z-a)*.08||1; a-=e; z+=e; const q=u=>(u-a)/(z-a)*W, w=q(hi)-q(lo), cs=g>0?['#f6bdb6','#dfe5ec','#a9dcb9']:g<0?['#a9dcb9','#dfe5ec','#f6bdb6']:['#a9dcb9','#a9dcb9','#a9dcb9'];
+  return `<svg width="${W}" height="17" style="display:block;margin:auto">${cs.map((c,n)=>`<rect x="${(q(lo)+w/3*n).toFixed(1)}" y="5" width="${(w/3+.3).toFixed(1)}" height="8" fill="${c}"/>`).join('')}<circle cx="${q(v).toFixed(1)}" cy="9" r="6" fill="${col}" stroke="#fff" stroke-width="2"/></svg>`; }
+function spark(v,col){ const x=v.filter(q=>q!=null); if(x.length<2) return ''; const a=Math.min(...x), z=Math.max(...x), W=150, y=u=>z>a?34-(u-a)/(z-a)*26:21, pt=v.map((u,i)=>u==null?null:[8+i*(W-16)/(v.length-1),y(u)]).filter(Boolean), l=pt.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' '), e=pt[pt.length-1];
+  return `<svg width="${W}" height="42" style="display:block;margin:auto"><polygon points="${pt[0][0]},40 ${l} ${e[0]},40" fill="${col}" opacity=".12"/><polyline points="${l}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>${pt.slice(0,-1).map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.2" fill="${col}"/>`).join('')}<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="5.5" fill="${col}" stroke="#fff" stroke-width="2"/></svg>`; }
+function change(v,b,f,g){ if(v==null||b==null) return '–'; const d=v-b, c=!g||!d?'bv-mu':d*g>0?'bv-gr':'bv-rd'; return `<b class="${c}">${f===P?sg(d,x=>nf(x,1))+' pts':Math.abs(b)<1e-9?'–':sg(d/b*100,P)}</b>`; }
+
+/* ---------------- effect on GP, from the completed months that are loaded ---------------- */
+function effect(k,fn,X){ const sm=X.done.slice(-BACK).map(m=>agg(m,31,31));
+  if(k.startsWith('sh:')){ const s=SEG.indexOf(k.slice(3)); if(!sm.length) return ''; let a=0,ag=0,t=0,g=0; sm.forEach(q=>{ a+=q.seg[s]; ag+=q.segGp[s]; t+=q.total; g+=q.gp; }); if(!a||t-a<=0) return '–';
+    const e=(ag/a-(g-ag)/(t-a))*.01*t/sm.length; return Math.abs(e)<.001*Math.abs(g/sm.length)?`Almost none (${sg(e,L)} L per +1 pt share)`:`+1 pt share ≈ <b class="${e>0?'bv-gr':'bv-rd'}">${e<0?'−':'+'}₹${L(Math.abs(e))} L GP</b> a month`; }
+  if(k==='dP'){ const p=X.pairs; return (p.up.n+p.dn.n?`Up 5+ pts: GP% fell in <b class="bv-rd">${p.up.h} of ${p.up.n}</b> cases. Down 5+ pts: GP% rose in <b class="bv-gr">${p.dn.h} of ${p.dn.n}</b><br>`:'')+'<button type="button" class="bv-lk" data-bv="disc">See effect ▸</button>'; }
+  if(k==='dX'){ const q=sm.filter(a=>a.D); return (q.length?`The part above ${S.limit}% costs ≈ <b class="bv-rd">₹${L(q.reduce((s,a)=>s+a.exc,0)/q.length)} L</b> a month<br>`:'')+'<button type="button" class="bv-lk" data-bv="disc">See effect ▸</button>'; }
+  let u=0,uu=0,d=0,du=0; for(let i=1;i<X.done.length;i++){ if(X.done[i]!==X.done[i-1]+1) continue; const a=agg(X.done[i-1],31,31), b=agg(X.done[i],31,31), x=fn(a), y=fn(b); if(x==null||y==null||(k[0]==='d'&&(!a.D||!b.D))) continue; const up=b.gp>a.gp; if(y>x){ u++; if(up) uu++; } else if(y<x){ d++; if(up) du++; } }
+  return u+d<4?'Not enough months loaded':`Up in ${u} months: GP ₹ up in <b>${uu}</b>. Down in ${d}: up in <b>${du}</b>`; }
+/* LTL (Express left out): branch + product, month to month, change of Discount % against change of GP% */
+function discPairs(done){ const key='pairs'+done.join(); let r=F.memo.get(key); if(r) return r; const g=new Map();
+  for(const m of done) for(const i of F.by.get(m)||[]){ const q=D.rows[i]; if(q.loadtype!=='LTL'||D.seg[i]===3) continue; const k=q.origin+'\u0001'+D.seg[i]; let o=g.get(k); if(!o) g.set(k,o=new Map()); let a=o.get(m); if(!a) o.set(m,a={t:0,g:0,D:0,B:0}); a.t+=q.total||0; a.g+=(q.total||0)-(q.totalexpense||0); a.D+=D.d[i]; a.B+=D.b[i]; }
+  const up=[],dn=[]; g.forEach(o=>done.forEach(m=>{ const b=o.get(m), a=o.get(m-1); if(!a||!b||a.t<=2e5||b.t<=2e5||!a.D||!b.D||!a.B||!b.B) return; const dp=(b.D/b.B-a.D/a.B)*100, dg=(b.g/b.t-a.g/a.t)*100, x={dg,f:b.t>a.t}; if(dp>=5) up.push(x); else if(dp<=-5) dn.push(x); }));
+  const med=l=>{ const s=l.map(x=>x.dg).sort((a,b)=>a-b), n=s.length; return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0; };
+  r={up:{n:up.length,h:up.filter(x=>x.dg<0).length,med:med(up),f:up.filter(x=>x.f).length},dn:{n:dn.length,h:dn.filter(x=>x.dg>0).length,med:med(dn),f:dn.filter(x=>x.f).length}}; F.memo.set(key,r); return r; }
+
+/* ---------------- the period ---------------- */
+function period(){ const keys=[]; for(let m=D.lo;m<=D.hi;m++) if(hasM(m)) keys.push(m);
+  let c=S.comp!=null&&hasM(S.comp)?S.comp:D.hi, b=S.base!=null&&hasM(S.base)&&S.base!==c?S.base:hasM(c-1)?c-1:keys.filter(m=>m!==c).pop(); if(b==null) b=c;
+  const mx=D.maxDay[c-D.lo], part=c===D.hi&&mx<dim(c), auto=part?Math.max(1,mx-1):31;     /* the last loaded day is usually still being booked */
+  const n=S.day?Math.min(S.day,31):auto, md=D.maxDisc[c-D.lo], dn=!md||md>=Math.min(n,dim(c))||!part?n:Math.max(1,md-1);
+  const H=[]; for(let i=BACK;i>0;i--) H.push(c-i);
+  const done=keys.filter(m=>m<c||(m===c&&!part)); return {keys,c,b,n,dn,part,H,done,full:n>=dim(c)&&n>=dim(b)}; }
+
+/* ---------------- page ---------------- */
+let X=null, Z=null;
+const upd=v=>v>=0?'bv-gr':'bv-rd';
+const tn=s=>String(s).replace(/ ZONE RO$| ZONE$/i,'').toLowerCase().replace(/(^|[^a-z0-9])([a-z])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(Adi|Mum|Kol|Slg|Ncr|Mp|Ne)\b/g,x=>x.toUpperCase());
+const pn=s=>{ s=String(s).trim().replace(/\s+(PRIVATE LIMITED|PVT\.?\s*LTD\.?|P\.?\s*LTD\.?|LIMITED|LTD\.?)(\s.*)?$/i,'').replace(/\s*\(I\)\s*$/i,''); return tn(s); };
+const cut=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
+function render(){
+  if(!App.rows||!App.rows.length){ page.innerHTML='<div class="empty-state">Upload or connect data to see the Business View.</div>'; return; }
+  prep(); filt(); X=period(); X.pairs=discPairs(X.done);
+  const A=agg(X.c,X.n,X.dn), B=agg(X.b,X.n,X.dn), days=X.full?'':` 1-${X.n}`, bl=ms(X.b)+days, cl=ms(X.c)+days;
+  X.A=A; X.B=B; X.bl=bl; X.cl=cl;
+  const hist=X.H.map(m=>hasM(m)?agg(m,X.n,X.dn):null), G=groups(), res={};
+  G.forEach(g=>g.r.forEach(r=>{ const f=a=>!a||(r[5]&&!a.D)?null:r[3](a), v=f(A), b=f(B), h=hist.map(f), [lo,hi]=range(h); res[r[2]]={r,g:g.g,v,b,h,lo,hi,st:status(v,lo,hi,g.g)}; }));
+  const opt=(sel)=>X.keys.slice().reverse().map(m=>`<option value="${m}"${m===sel?' selected':''}>${ml(m)}</option>`).join('');
+  const miss=!A.j||!B.j, fz=(window.GRYear&&GRYear.S.frozenMiss)||[];
+  let h=`<div class="bv-ctl"><label>Compare <select data-bvs="base">${opt(X.b)}</select></label><label>with <select data-bvs="comp">${opt(X.c)}</select></label>
+   <label title="Same days in every month. ${X.part?'The latest loaded day is left out because it is still being booked.':''}">Days 1 to <input type="number" min="1" max="31" value="${Math.min(X.n,31)}" data-bvs="day"></label>
+   <label>Discount limit <select data-bvs="limit">${[...new Set([10,15,20,25,30,35,40,S.limit])].sort((a,b)=>a-b).map(v=>`<option value="${v}"${v===S.limit?' selected':''}>${v}%</option>`).join('')}</select></label>
+   <span class="bv-s">Normal range = the 6 months before ${ml(X.c)}, same days</span></div>`;
+  if(miss||fz.length) h+=`<div class="bv-note">${miss?`Regular, New, Reactivated and lost accounts need the 6 months before each month. Those months are not all loaded, so these numbers are shown as "–".`:`Some older months are not loaded (${esc(fz.join(', '))}), so the range and account types may be incomplete.`}${fz.length?`<button type="button" data-bv="load">${GRYear.S.arcBusy?'Loading…':'Load them'}</button>`:''}</div>`;
+  h+=say(res,A,B)+cards(A,B,hist)+build(A,B)+`<div class="bv-two">${bridge(A,B)}${lost(A)}</div>`+zones(A)+table(G,res);
+  page.innerHTML=h;
+}
+function say(R,A,B){ const nm={total:'Freight',reg:'Regular accounts business',small:'Other repeat business',cngr:'Active consignors',cnge:'Active consignees'}, good=Object.keys(nm).filter(k=>R[k].v!=null&&R[k].b>0&&R[k].v>R[k].b).slice(0,2).map(k=>`${nm[k]} is up ${P((R[k].v/R[k].b-1)*100)} on ${ms(X.b)}.`);
+  const bad=Object.values(R).filter(x=>x.st[1]==='r'), weak=Object.values(R).filter(x=>x.st[0]==='Weak'), w=(bad.length?bad:weak).slice(0,2).map(x=>`${esc(x.r[0])} is ${x.r[4](x.v)} (range ${x.r[4](x.lo)} to ${x.r[4](x.hi)}).`);
+  return `<div class="bv-say"><div style="background:#e7f6ec"><b class="bv-gr">Going well</b>${good.join(' ')||'No main number is above '+ms(X.b)+'.'}</div><div style="background:#fdecea"><b class="bv-rd">Watch</b>${w.join(' ')||'Nothing is outside its normal range.'}</div><div style="background:#fdf3e0"><b style="color:#a9700a">Do now</b>${A.j&&A.nil.length?`Call ${I(A.nil.length)} regular accounts that have not booked in ${ms(X.c)}. They normally give ₹${L(A.nilL)} L a month.`:'No regular account is waiting.'}</div></div>`; }
+function cards(A,B,hist){ const c=(t,v,b,f,x)=>`<div class="bv-card"><h3>${t}</h3><div class="bv-v">${f(v)}</div><div class="bv-s">${ms(X.b)} ${f(b)} &nbsp;${change(v,b,I,1)}${x?'<br>'+x:''}</div></div>`, R=v=>'₹'+L(v)+' L';
+  let q=[]; X.H.forEach((m,i)=>{ if(hist[i]){ const t=agg(m,31,31).total; if(t>0) q.push(hist[i].total/t); } }); const r=q.length?q.reduce((a,b)=>a+b,0)/q.length:0, bf=agg(X.b,31,31).total;
+  return `<div class="bv-cards">${c('Total freight',A.total,B.total,R)}${c('Active unique consignors',A.cngr,B.cngr,I)}${c('Active unique consignees',A.cnge,B.cnge,I)}${c('Active unique customers',A.cust,B.cust,I,`billing name filled on ${nf(A.cuSh,0)}% of freight`)}
+   <div class="bv-card" style="border-left-color:#a9700a"><h3>${X.part?ms(X.c)+' may close at':ms(X.c)+' full month'}</h3><div class="bv-v">₹${I((X.part&&r?A.total/r:agg(X.c,31,31).total)/1e5)} L</div><div class="bv-s">${ms(X.b)} full month ₹${I(bf/1e5)} L${X.part?'<br>estimate from past pace':''}</div></div></div>`; }
+const panel=(t,s,body,x)=>`<div class="panel"><div class="panel-head"><div><h2>${t}</h2><div class="bv-s">${s}</div></div></div>${x?`<div style="margin:0 0 10px">${x}</div>`:''}${body}</div>`;
+function build(A,B){ const pm=X.c-2; let rep=''; if(hasM(pm)&&hasM(pm+1)&&judged(pm)){ const C=catOf(pm), nx=D.full[pm+1-D.lo]; let n=0,k=0; agg(pm,31,31).p.forEach((v,p)=>{ if(v>0&&C.k[p]===4){ n++; if(nx[p]>0) k++; } }); if(n) rep=`${nf(k/n*100,0)}% of ${ms(pm)} new booked in ${ms(pm+1)}`; }
+  const b=(k,t,c,s)=>`<div class="bv-blk" style="border-top-color:${c}"><h3>${t}</h3><div class="bv-v">${A.j?'₹'+L(A.c[k])+' L':'–'}</div><div class="bv-s">${A.j?`${P(div(A.c[k],A.total)*100)} of total · ${I(A.n[k])} accounts<br>${ms(X.b)} ${B.j?'₹'+L(B.c[k])+' L':'–'} &nbsp;${B.j?change(A.c[k],B.c[k],L,1):''}<br>`:''}${s}</div></div>`;
+  return panel("1. Where is this month's business coming from?",`${X.cl}, ₹ Lacs. Always adds up to the total`,`<div class="bv-eq">${b(1,'Regular accounts','#1a6fc4','3+ of last 6 months, avg ₹1 L+')}<i>+</i>${b(2,'Other repeat','#7fb2e5','booked in last 6 months')}<i>+</i>${b(3,'Reactivated','#a9700a','came back after 6+ months')}<i>+</i>${b(4,'New accounts','#1a7f42',rep||'first booking')}<i>=</i><div class="bv-blk t"><h3>Total</h3><div class="bv-v">₹${L(A.total)} L</div><div class="bv-s">${ms(X.b)} ₹${L(B.total)} L</div></div></div>`); }
+function bridge(A,B){ const C=A.j?catOf(X.c):null, g={dn:[0,0],up:[0,0],nw:[0,0]}, all=new Set([...A.p.keys(),...B.p.keys()]);
+  all.forEach(p=>{ const y=A.p.get(p)||0, x=B.p.get(p)||0, d=y-x; if(!d) return; const k=x<=0&&C&&C.k[p]>=3?'nw':d<0?'dn':'up'; g[k][0]+=d; g[k][1]++; });
+  const st=[[X.bl,B.total,1,''],['Stopped or less',g.dn[0],0,I(g.dn[1])+' accounts'],['More or came back',g.up[0],0,I(g.up[1])+' accounts'],['New + reactivated',g.nw[0],0,I(g.nw[1])+' accounts'],[X.cl,A.total,1,'']];
+  let mx=1,run=0; st.forEach(s=>{ if(s[2]) run=s[1]; else run+=s[1]; mx=Math.max(mx,run,s[1]); }); const y=v=>196-v/mx*160; run=0; let s='',x=12;
+  st.forEach(([n,v,t,c])=>{ const a=t?0:run,b=t?v:run+v; run=b; const col=t?'#0b2545':v>0?'#1a7f42':'#c0392b', top=y(Math.max(a,b)); s+=`<rect x="${x}" y="${top.toFixed(1)}" width="104" height="${Math.max(1,Math.abs(y(a)-y(b))).toFixed(1)}" rx="3" fill="${col}"/><text x="${x+52}" y="${(top-7).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="700" fill="#1c2733">${t?L(v):sg(v,L)}</text><text x="${x+52}" y="214" text-anchor="middle" font-size="12" fill="#1c2733">${esc(n)}</text><text x="${x+52}" y="230" text-anchor="middle" font-size="11" fill="#6b7686">${c}</text>`; x+=138; });
+  return panel('2. Why did it change?',`${ms(X.b)} to ${ms(X.c)}, ${X.full?'full months':'same days'}, ₹ Lacs`,`<svg viewBox="0 0 680 236" style="width:100%;max-width:700px;display:block;margin:auto">${s}</svg>`); }
+function lost(A){ const lr=hasM(X.c-1)&&judged(X.c-1)?agg(X.c-1,31,31).nil:null, fl=fullyLost(X.c); X.lists={risk:A.j?A.nil:[],lost:lr||[],full:fl}; const sum=l=>l.reduce((s,q)=>s+q.av,0);
+  const b=(k,c,t,s,ok)=>`<div class="bv-st" style="border-left-color:${c}"><h3>${t}</h3><div class="bv-v">${ok?`${I(X.lists[k].length)} accounts · ₹${L(sum(X.lists[k]))} L / month`:'–'}</div><div class="bv-s">${s} ${ok&&X.lists[k].length?`<button type="button" class="bv-lk" data-bv="list" data-k="${k}">Open list ▸</button>`:''}</div></div>`;
+  X.tl={risk:`At risk: nothing in ${ms(X.c)}${X.part?' so far':''}`,lost:`Lost regular: nil for full ${ms(X.c-1)}`,full:'Fully lost: nil for 6 months'};
+  return panel('3. What are we losing?','amount = 6-month average of the account',b('risk','#a9700a',X.tl.risk,'Regular accounts. Can still be saved, call now.',A.j)+b('lost','#c0392b',X.tl.lost,'Regular accounts. Visit and win back.',!!lr)+b('full','#6b7686',X.tl.full,`All consignors, last booked in ${ms(X.c-BACK-1)}.`,A.j&&hasM(X.c-BACK-1))); }
+
+/* ---------------- zone / circle / branch ---------------- */
+const LV={zone:0,circle:1,branch:2};
+function zoneData(){ const key='z'+[X.b,X.c,X.n,X.dn,S.limit].join(); let z=F.memo.get(key); if(z) return z; z=[new Map(),new Map(),new Map()]; const C=X.A.j?catOf(X.c):null;
+  const get=(l,k,r)=>{ let e=z[l].get(k); if(!e){ const q=D.loc.get(r.origin); z[l].set(k,e={k,l,z:q.z,c:q.c,o:r.origin,h:X.H.map(()=>0),x:0,y:0,gx:0,gy:0,D:0,B:0,reg:0,nw:0,act:new Set(),seg:new Float64Array(9),acc:new Map(),nil:0,nilL:0}); } return e; };
+  const keys=r=>{ const q=D.loc.get(r.origin); return [q.z,q.z+'\u0001'+q.c,q.z+'\u0001'+q.c+'\u0001'+r.origin]; };
+  const months=new Set([...X.H,X.b,X.c]);
+  months.forEach(m=>{ const hi=X.H.indexOf(m); for(const i of F.by.get(m)||[]){ if(D.day[i]>X.n) continue; const r=D.rows[i], v=r.total||0, p=D.pid[i], g=v-(r.totalexpense||0); keys(r).forEach((k,l)=>{ const e=get(l,k,r); if(hi>=0) e.h[hi]+=v;
+      if(m===X.b){ e.x+=v; e.gx+=g; e.seg[D.seg[i]]-=v; e.acc.set(p,(e.acc.get(p)||0)-v); }
+      if(m===X.c){ e.y+=v; e.gy+=g; e.seg[D.seg[i]]+=v; e.acc.set(p,(e.acc.get(p)||0)+v); if(v>0&&!D.none.has(p)) e.act.add(p); if(C){ if(C.k[p]===1) e.reg+=v; else if(C.k[p]>=3) e.nw+=v; } if(D.day[i]<=X.dn){ e.D+=D.d[i]; e.B+=D.d[i]?D.b[i]:0; } } }); } });
+  X.A.nil.forEach(q=>keys(q.r).forEach((k,l)=>{ const e=get(l,k,q.r); e.nil++; e.nilL+=q.av; }));
+  F.memo.set(key,z); return z; }
+function moves(e,up){ let t=0,a=null,av=0; e.acc.forEach((v,p)=>{ if(up?v>0:v<0){ t+=v; if(up?v>av:v<av){ av=v; a=p; } } }); let s=-1,sv=0; e.seg.forEach((v,i)=>{ if(up?v>sv:v<sv){ sv=v; s=i; } });
+  const c=up?'bv-gr':'bv-rd', f=v=>`<b class="${c}">${sg(v,L)}</b>`, K=`data-l="${e.l}" data-k="${esc(e.k)}"`, ok=v=>Math.abs(v)>=5e3, o=[];
+  if(ok(sv)) o.push(`<button type="button" class="bv-lk" data-bv="top" ${K} data-s="${s}" title="Top accounts of ${SEG[s]}">${SEG[s]}</button> ${f(sv)}`);
+  if(a!=null&&ok(av)) o.push(`<button type="button" class="bv-lk" data-bv="acc" ${K} data-p="${a}" title="${esc(D.name[a])} · open GRs">${esc(cut(pn(D.name[a]),26))}</button> ${f(av)}`);
+  e[up?'topUp':'topDn']=av; return `<div class="bv-mv"><b class="${c}">${sg(t,L)}</b><div>${o.join('<br>')||'–'}</div></div>`; }
+function zrow(e,lv,exp){ const d=e.y-e.x, [lo,hi]=range(e.h.map((v,i)=>hasM(X.H[i])?v:null)), st=status(e.y,lo,hi,1), up=moves(e,1), dn=moves(e,0), one=d>=5e5&&e.topUp>=d/2, nm=[tn(e.z),tn(e.c),tn(e.o)][e.l], ks=exp?`<button type="button" class="bv-pm" data-bv="exp" data-k="${esc(e.k)}" aria-label="${S.open.has(e.k)?'Close':'Open'}">${S.open.has(e.k)?'−':'+'}</button>`:'<span class="bv-pm"></span>';
+  const K=`data-l="${e.l}" data-k="${esc(e.k)}"`;
+  return `<tr class="lv${lv}"><td class="l" style="padding-left:${10+lv*22}px;white-space:nowrap">${ks}<button type="button" class="bv-lk" style="color:#0b2545" data-bv="top" ${K} title="Top accounts">${esc(nm)}</button>${one?'<span class="bv-one" title="Half or more of the growth is one account">1 account</span>':''}</td><td>${L(e.x)}</td><td class="now">${L(e.y)}</td><td><b class="${upd(d)}">${sg(d,L)}</b></td><td><b class="${upd(d)}">${e.x>=1e5?sg(d/e.x*100,v=>nf(v,0))+'%':'–'}</b></td><td>${rangeBar(e.y,lo,hi,1,st[2],120)}</td><td><span class="bv-b ${st[1]}">${st[0]}</span></td>
+   <td style="white-space:nowrap">${e.y>0?P(e.gy/e.y*100):'–'}<br><small class="bv-mu">${ms(X.b)} ${e.x>0?P(e.gx/e.x*100):'–'}</small></td><td>${e.B?P(e.D/e.B*100):'–'}</td><td>${X.A.j?L(e.reg):'–'}</td><td>${X.A.j?L(e.nw):'–'}</td><td>${I(e.act.size)}</td><td>${e.nil?`<button type="button" class="bv-lk bv-rd" data-bv="list" data-k="risk" data-z="${esc(e.k)}" data-l="${e.l}">${I(e.nil)} · ₹${L(e.nilL)} L</button>`:'–'}</td><td class="bv-up">${up}</td><td class="bv-dn">${dn}</td></tr>`; }
+function zones(A){ Z=zoneData(); const by=(l,f)=>[...Z[l].values()].filter(e=>(!f||f(e))&&(e.y||e.x||e.nil)).sort((a,b)=>b.y-a.y); let r='';
+  if(S.view==='zone') by(0).forEach(z=>{ r+=zrow(z,0,1); if(S.open.has(z.k)) by(1,e=>e.z===z.k).forEach(c=>{ r+=zrow(c,1,1); if(S.open.has(c.k)) by(2,e=>e.z===c.z&&e.c===c.c).forEach(b=>{ r+=zrow(b,2,0); }); }); });
+  else by(LV[S.view]).forEach(e=>{ r+=zrow(e,0,0); });
+  const d=A.total-X.B.total, sD=A.D, sB=A.B;
+  r+=`<tr class="tot"><td class="l">TOTAL</td><td>${L(X.B.total)}</td><td>${L(A.total)}</td><td>${sg(d,L)}</td><td>${X.B.total?sg(d/X.B.total*100,v=>nf(v,0))+'%':'–'}</td><td></td><td></td><td style="white-space:nowrap">${P(div(A.gp,A.total)*100)}<br><small>${ms(X.b)} ${P(div(X.B.gp,X.B.total)*100)}</small></td><td>${sB?P(sD/sB*100):'–'}</td><td>${A.j?L(A.c[1]):'–'}</td><td>${A.j?L(A.c[3]+A.c[4]):'–'}</td><td>${I(A.cngr)}</td><td style="white-space:nowrap">${A.j?`${I(A.nil.length)} · ₹${L(A.nilL)} L`:'–'}</td><td></td><td></td></tr>`;
+  return panel('4. Which zone, circle and branch moved?',`${X.cl} vs ${X.bl}, ₹ Lacs · click + to open Zone → Circle → Branch · click a name, product or account for details`,`<div class="bv-tw"><table class="bv-t"><thead><tr><th class="l">Zone / Circle / Branch</th><th>${ms(X.b)}</th><th class="now">${ms(X.c)}</th><th>Change</th><th>%</th><th>Place in range</th><th>Status</th><th>GP%${X.part?`<small>${ms(X.c)} not final</small>`:''}</th><th>Disc. %${X.dn<X.n?`<small>day 1-${X.dn}</small>`:''}</th><th>Regular</th><th>New + react.</th><th>Active cons.</th><th>At risk<small>accounts · /month</small></th><th class="l bv-gr">▲ What went up<small>total up · top product · top account</small></th><th class="l bv-rd">▼ What went down<small>total down · top product · top account</small></th></tr></thead><tbody>${r}</tbody></table></div>
+   <div class="bv-foot">${X.part?`${ml(X.c)} GP% is not final, its costs are still being posted. `:''}At risk = regular accounts with nothing in ${ms(X.c)}${X.part?' so far':''}, amount = their 6-month average, shown at the branch where they book most. Range uses today's zone and circle of each branch. Up and down = accounts that gave more or less than ${ms(X.b)}; the two add up to Change. One consignor can book in more than one zone, so active consignors do not add to the total.</div>`,
+   `<div class="bv-seg">${['zone','circle','branch'].map(v=>`<button type="button" data-bv="view" data-v="${v}" class="${S.view===v?'on':''}">${tn(v)}</button>`).join('')}</div>`); }
+
+/* ---------------- all indicators ---------------- */
+function table(G,R){ let h=''; G.forEach(g=>{ const cnt={}; let r=''; g.r.forEach(q=>{ const x=R[q[2]], f=q[4]; cnt[x.st[0]]=(cnt[x.st[0]]||0)+1; const t={g:'#e7f6ec',r:'#fdecea',a:'#fdf3e0',m:'#eaf3fc'}[x.st[1]], sub=q[2]==='nil'?(X.full?'nil in the month':`nil till day ${X.n}`):q[1]+(q[5]&&X.dn<X.n?` · day 1-${X.dn}`:'');
+      r+=`<tr><td class="l">${esc(q[0])}<small>${esc(sub)}</small></td>${x.h.map(v=>`<td>${v==null?'–':f(v)}</td>`).join('')}<td style="background:${t};font-weight:800;font-size:15px;color:#0b2545">${x.v==null?'–':f(x.v)}</td><td>${spark(x.h.concat(x.v),x.st[2])}</td><td>${change(x.v,x.b,f,g.g)}</td><td>${rangeBar(x.v,x.lo,x.hi,g.g,x.st[2],140)}${x.lo==null?'':`<div class="bv-ends"><span>${f(x.lo)}</span><span>${f(x.hi)}</span></div>`}</td><td><span class="bv-b ${x.st[1]}">${x.st[0]}</span></td><td class="bv-ef">${effect(q[2],q[3],X)}</td></tr>`; });
+    h+=`<div class="bv-gh" style="background:${g.c}"><span>${g.t}</span><span>${['Best','Strong','In range','Middle','Weak','Watch','Out of range'].filter(k=>cnt[k]).map(k=>`<span>${cnt[k]} ${k}</span>`).join('')}</span></div><div class="bv-tw"><table class="bv-t"><thead><tr><th class="l">Indicator</th>${X.H.map(m=>`<th>${ml(m)}</th>`).join('')}<th class="now">${ml(X.c)}</th><th>Trend</th><th>vs ${ms(X.b)}</th><th>Place in range</th><th>Status</th><th class="l">Effect on GP (from past data)</th></tr></thead><tbody>${r}</tbody></table></div>`; });
+  return panel('5. All indicators, month by month',X.full?'Full months':`Every month is day 1 to ${X.n}${X.dn<X.n?` (discount: day 1 to ${X.dn})`:''}, so all months are comparable`,h+`<div class="bv-foot">Status: Strong / Middle / Weak = best, middle or worst third of the 6-month range; Best / Watch = outside it on the good / bad side. New vs Reactivated uses the loaded history, from ${ml(D.lo)}. Effect on GP uses the ${X.done.length} completed months loaded: what moved together in the past, not a proof of cause. +1 pt share = that much freight moves here from other business, total freight same.</div>`); }
+
+/* ---------------- details window ---------------- */
+let modal=null, xl=null;
+function open(title,sub,body,act){ if(!modal){ modal=document.createElement('div'); modal.id='bvModal'; modal.setAttribute('role','dialog'); modal.setAttribute('aria-modal','true'); document.body.appendChild(modal); modal.addEventListener('click',e=>{ if(e.target===modal) close(); else click(e); }); document.addEventListener('keydown',e=>{ if(e.key==='Escape') close(); }); }
+  modal.innerHTML=`<div class="bx"><div class="hd"><div><h2>${title}</h2><div class="bv-s">${sub}</div></div><div class="act">${act||''}<button type="button" class="bv-btn" data-bv="close">✕ Close</button></div></div>${body}</div>`; modal.classList.add('open'); modal.scrollTop=0; }
+function close(){ if(modal) modal.classList.remove('open'); }
+function excel(){ if(!xl||!window.XLSX) return; const wb=XLSX.utils.book_new(); xl.sheets.forEach(([n,a])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n.slice(0,31))); XLSX.writeFile(wb,xl.name.replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')+'.xlsx'); }
+const rnd=v=>Math.round(v/1e3)/100, XB='<button type="button" class="bv-btn" data-bv="xl">⬇ Excel</button>';
+const inEnt=(r,l,k)=>{ if(l==null) return true; const q=D.loc.get(r.origin); return [q.z,q.z+'\u0001'+q.c,q.z+'\u0001'+q.c+'\u0001'+r.origin][l]===k; };
+function scan(l,k,s,p){ const o=[]; [X.b,X.c].forEach(m=>{ for(const i of F.by.get(m)||[]) if(D.day[i]<=X.n&&(s==null||D.seg[i]===s)&&(p==null||D.pid[i]===p)&&inEnt(D.rows[i],l,k)) o.push(i); }); return o; }
+const eName=(l,k)=>l==null?'All':tn(k.split('\u0001')[l]);
+let T=null;
+function top(l,k,s,n){ T={l,k,s,n:n||10}; const g=new Map(), br=new Map(); let x=0,y=0;
+  scan(l,k,s).forEach(i=>{ const r=D.rows[i], v=r.total||0, c=D.m[i]===X.c; let e=g.get(D.pid[i]); if(!e) g.set(D.pid[i],e={p:D.pid[i],x:0,y:0,o:new Map()}); if(c){ e.y+=v; y+=v; } else { e.x+=v; x+=v; } e.o.set(r.origin,(e.o.get(r.origin)||0)+v); br.set(r.origin,(br.get(r.origin)||0)+(c?v:-v)); });
+  const all=[...g.values()].map(e=>Object.assign(e,{d:e.y-e.x,b:[...e.o].sort((a,b)=>b[1]-a[1])[0][0]})), C=X.A.j?catOf(X.c).k:null, ct=p=>C?['','Regular','Other repeat','Reactivated','New'][C[p]]:'';
+  const dn=all.filter(e=>e.d<0).sort((a,b)=>a.d-b.d), up=all.filter(e=>e.d>0).sort((a,b)=>b.d-a.d), N=T.n==='All'?1e9:T.n, sum=(q,f)=>q.reduce((a,e)=>a+e[f],0);
+  const side=(q,u)=>{ const c=u?'bv-gr':'bv-rd', col=u?'#1a7f42':'#c0392b', mx=q.length?Math.abs(q[0].d):1, o=q.slice(N), rw=(a,cl,t)=>`<tr class="${cl}"><td></td><td class="l">${t}</td><td>${L(sum(a,'x'))}</td><td>${L(sum(a,'y'))}</td><td>${sg(sum(a,'d'),L)}</td></tr>`;
+    return `<div class="bv-p"><h4 style="background:${col}">${u?'▲':'▼'} ${T.n==='All'?'All':'Top '+T.n} that went ${u?'up':'down'}</h4><table class="bv-t"><thead><tr><th></th><th class="l">Consignor<small>branch · type</small></th><th>${ms(X.b)}</th><th class="now">${ms(X.c)}</th><th style="width:160px">Change</th></tr></thead><tbody>${q.slice(0,Math.min(N,500)).map((e,i)=>`<tr><td class="bv-mu">${i+1}</td><td class="l"><button type="button" class="bv-lk" style="color:#1c2733;text-align:left" data-bv="acc" data-p="${e.p}" title="Open GRs">${esc(cut(pn(D.name[e.p]),40))}</button><small>${esc(tn(e.b))}${ct(e.p)?' · '+ct(e.p):''}</small></td><td>${L(e.x)}</td><td class="now">${L(e.y)}</td><td><div class="bv-bar"><i style="width:${(Math.abs(e.d)/mx*75).toFixed(0)}px;background:${col}"></i><b class="${c}">${sg(e.d,L)}</b></div></td></tr>`).join('')}${o.length?rw(o,'oth',`Other ${I(o.length)} accounts`):''}${rw(q,'tot',`${I(q.length)} accounts`)}</tbody></table></div>`; };
+  const cov=q=>{ const t=sum(q,'d'); return t?sum(q.slice(0,10),'d')/t*100:100; }, main=y<x?dn:up, cv=cov(main), bs=[...br].sort((a,b)=>a[1]-b[1]), chip=(q,c)=>q.map(([o,v])=>`<span class="bv-chip">${esc(tn(o))} <b class="${c}">${sg(v,L)}</b></span>`).join('')||'–', d=y-x;
+  const nm=`${eName(l,k)}${s==null?'':' · '+SEG[s]}`; xl={name:`Business View ${nm} ${ml(X.c)}`,sheets:[['Accounts',[['Consignor','Branch','Type',X.bl+' (Lacs)',X.cl+' (Lacs)','Change (Lacs)','Contact no.']].concat(all.slice().sort((a,b)=>a.d-b.d).map(e=>[D.name[e.p],e.b,ct(e.p),rnd(e.x),rnd(e.y),rnd(e.d),D.tel[e.p]]))],['Branches',[['Branch','Change (Lacs)']].concat(bs.map(([o,v])=>[o,rnd(v)]))]]};
+  open(`${esc(nm)}: ₹${L(x)} L → ₹${L(y)} L <span class="${upd(d)}">${sg(d,L)} L${x?` (${sg(d/x*100,v=>nf(v,0))}%)`:''}</span>`,`${X.cl} vs ${X.bl}, ₹ Lacs · click an account to open its GRs`,
+   (main.length>10&&cv<40?`<div class="bv-note"><b>Spread over many accounts.</b> The top 10 explain only ${nf(cv,0)}% of the ${y<x?'fall':'rise'}, so look at the branches too.</div>`:'')+`<div class="bv-two" style="align-items:start">${y<x?side(dn,0)+side(up,1):side(up,1)+side(dn,0)}</div>`+(bs.length>1?`<div class="bv-p"><h4>Branches behind this<small>net change of the branch${s==null?'':' in this product'}</small></h4><div class="in"><b class="bv-rd">Went down</b> &nbsp;${chip(bs.filter(b=>b[1]<0).slice(0,5),'bv-rd')}<br><b class="bv-gr">Went up</b> &nbsp;${chip(bs.filter(b=>b[1]>0).reverse().slice(0,5),'bv-gr')}</div></div>`:''),
+   `<div class="bv-seg">${[5,10,'All'].map(v=>`<button type="button" data-bv="n" data-v="${v}" class="${T.n===v?'on':''}">${v==='All'?v:'Top '+v}</button>`).join('')}</div>${XB}`); }
+function list(k,l,z){ T=null; const q=(X.lists[k]||[]).filter(e=>inEnt(e.r,l,z)), sum=q.reduce((s,e)=>s+e.av,0), t=X.tl[k]+(l==null?'':' · '+eName(l,z)); const lc=e=>D.loc.get(e.r.origin);
+  xl={name:'Business View '+t,sheets:[['Accounts',[['Consignor','Zone','Circle','Main branch','Last booked','6-month avg / month (Lacs)','Contact no.']].concat(q.map(e=>[D.name[e.p],lc(e).z,lc(e).c,e.r.origin,ml(e.last),rnd(e.av),D.tel[e.p]]))]]};
+  open(esc(t),`${I(q.length)} accounts · ₹${L(sum)} L a month · largest first`,`<div class="bv-p bv-tw"><table class="bv-t"><thead><tr><th></th><th class="l">Consignor</th><th class="l">Zone</th><th class="l">Circle</th><th class="l">Main branch</th><th>Last booked</th><th>Avg / month (₹ L)</th><th>Contact no.</th></tr></thead><tbody>${q.slice(0,300).map((e,i)=>`<tr><td class="bv-mu">${i+1}</td><td class="l"><button type="button" class="bv-lk" data-bv="hist" data-p="${e.p}" title="Open past GRs">${esc(D.name[e.p])}</button></td><td class="l">${esc(tn(lc(e).z))}</td><td class="l">${esc(tn(lc(e).c))}</td><td class="l">${esc(tn(e.r.origin))}</td><td>${ml(e.last)}</td><td class="now">${L(e.av)}</td><td>${esc(D.tel[e.p])||'–'}</td></tr>`).join('')}</tbody></table></div>${q.length>300?`<div class="bv-foot">Showing the largest 300. Excel has all ${I(q.length)}.</div>`:''}`,XB); }
+
+/* discount and GP: LTL without Express, last 6 completed months */
+function disc(){ T=null; const mo=X.done.slice(-BACK), bn=['No discount','0-10%','10-20%','20-30%','30-40%','Above 40%'], b=bn.map(()=>[0,0]), ex=mo.map(()=>0), dA=mo.map(()=>0), zn=new Map();
+  mo.forEach((m,j)=>{ for(const i of F.by.get(m)||[]){ const r=D.rows[i]; if(r.loadtype!=='LTL'||D.seg[i]===3) continue; const v=r.total||0, g=v-(r.totalexpense||0), pc=D.d[i]&&D.b[i]>0?D.d[i]/D.b[i]*100:0, q=pc<=0?0:pc<=10?1:pc<=20?2:pc<=30?3:pc<=40?4:5; b[q][0]+=v; b[q][1]+=g;
+    const z=D.loc.get(r.origin).z; let e=zn.get(z); if(!e) zn.set(z,e={t:0,g:0,D:0,B:0,deep:0,ex:0}); e.t+=v; e.g+=g; e.D+=D.d[i]; e.B+=D.b[i]; dA[j]+=D.d[i]; if(deep(i)){ const w=D.d[i]-S.limit/100*D.b[i]; ex[j]+=w; e.deep+=D.d[i]; e.ex+=w; } } });
+  const nM=dA.filter(v=>v).length||1, avg=ex.reduce((a,v)=>a+v,0)/nM, gp=b.map(q=>div(q[1],q[0])*100), mxG=Math.max(1,...gp), col=['#9fb3c8','#1a7f42','#1a7f42','#5aa877','#d98e2b','#c0392b'], p=X.pairs;
+  const tx=(x,y,t,s,w,f)=>`<text x="${x}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${s}" font-weight="${w}" fill="${f}">${t}</text>`;
+  let s1='',s2=''; b.forEach((q,i)=>{ if(!q[0]) return; const h=Math.max(1,gp[i]/mxG*155), x=12+i*96; s1+=`<rect x="${x}" y="${(190-h).toFixed(1)}" width="76" height="${h.toFixed(1)}" rx="4" fill="${col[i]}"/>`+tx(x+38,183-h,P(gp[i]),15,700,'#1c2733')+tx(x+38,208,bn[i],12,400,'#1c2733')+tx(x+38,224,'₹'+I(q[0]/1e5)+' L',11,400,'#6b7686'); });
+  const mE=Math.max(1,...ex); mo.forEach((m,i)=>{ const h=Math.max(1,ex[i]/mE*140), x=8+i*66; s2+=`<rect x="${x}" y="${(190-h).toFixed(1)}" width="50" height="${h.toFixed(1)}" rx="4" fill="#c0392b"/>`+tx(x+25,183-h,L(ex[i]),13,700,'#1c2733')+tx(x+25,208,ms(m),12,400,'#1c2733'); });
+  const hb=(v,m,c)=>`<div class="bv-bar"><i style="width:${Math.max(0,div(v,m)*95).toFixed(0)}px;background:${c}"></i><b>${P(v)}</b></div>`, zs=[...zn].filter(z=>z[1].D>0).map(([z,e])=>({z,dp:div(e.D,e.B)*100,sh:div(e.deep,e.D)*100,ex:e.ex/nM,g:div(e.g,e.t)*100})).sort((a,q)=>q.dp-a.dp), mD=Math.max(1,...zs.map(z=>z.dp)), mg=Math.max(1,...zs.map(z=>z.g));
+  const low=[1,2].reduce((a,i)=>[a[0]+b[i][0],a[1]+b[i][1]],[0,0]), gL=div(low[1],low[0])*100, per=mo.length?`${ml(mo[0])} to ${ml(mo[mo.length-1])}`:'';
+  const cs=(c,t,n,a,v)=>`<div class="bv-st" style="border-left-color:${c}"><h3>${t}</h3><div class="bv-v" style="color:${c}">${a} &nbsp; ${sg(v,x=>nf(x,1))} pts</div><div class="bv-s">${n} cases</div></div>`;
+  X.deepRows=(F.by.get(X.c)||[]).filter(i=>D.day[i]<=X.dn&&deep(i)).map(i=>D.rows[i]);
+  xl={name:'Business View discount effect',sheets:[['GP by discount',[['Discount given','Freight (Lacs)','GP%']].concat(bn.map((n,i)=>[n,rnd(b[i][0]),+gp[i].toFixed(1)]))],['Zone',[['Zone','Discount %',`Share above ${S.limit}%`,`Above ${S.limit}% per month (Lacs)`,'LTL GP%']].concat(zs.map(z=>[z.z,+z.dp.toFixed(1),+z.sh.toFixed(1),rnd(z.ex),+z.g.toFixed(1)]))]]};
+  open('Discount % and its effect on GP',`LTL without Express, ${per}, with the filters on top`,nM&&dA.some(v=>v)?`<div class="bv-say"><div style="background:#fdecea"><b class="bv-rd">What happened</b>Up to 20% discount: GP% is ${P(gL)}. Above 40%: ${P(gp[5])}.</div><div style="background:#fdf3e0"><b style="color:#a9700a">Did it bring more business?</b>When discount % went up 5+ pts, freight grew in ${p.up.f} of ${p.up.n} cases.</div><div style="background:#e7f6ec"><b class="bv-gr">What to do</b>The part given above ${S.limit}% is about ₹${L(avg)} L a month. Check these GRs first.</div></div>
+   <div class="bv-two"><div class="bv-p"><h4>A. GP% by how much discount was given<small>freight below each bar</small></h4><div class="in"><svg viewBox="0 0 585 230" style="width:100%">${s1}</svg></div></div><div class="bv-p"><h4>B. When discount % moved, what did GP% do?<small>branch and product wise, month to month</small></h4><div class="in">${cs('#c0392b','Discount % up by 5+ pts',p.up.n,`GP% fell in ${p.up.h} (${nf(div(p.up.h,p.up.n)*100,0)}%)`,p.up.med)}${cs('#1a7f42','Discount % down by 5+ pts',p.dn.n,`GP% rose in ${p.dn.h} (${nf(div(p.dn.h,p.dn.n)*100,0)}%)`,p.dn.med)}<div class="bv-s">pts = middle (median) change in GP%. It does not happen every time: cost, lane and customer also move GP%.</div></div></div>
+   <div class="bv-p"><h4>C. Discount given above ${S.limit}%<small>₹ Lacs per month</small></h4><div class="in"><svg viewBox="0 0 400 214" style="width:100%;max-height:260px">${s2}</svg></div></div><div class="bv-p"><h4>D. Zone wise<small>same months</small></h4><div class="bv-tw"><table class="bv-t"><thead><tr><th class="l">Zone</th><th class="l">Discount %</th><th class="l">Share given above ${S.limit}%</th><th>Above ${S.limit}%, per month</th><th class="l">LTL GP%</th></tr></thead><tbody>${zs.map(z=>`<tr><td class="l">${esc(tn(z.z))}</td><td>${hb(z.dp,mD,'#d98e2b')}</td><td>${hb(z.sh,100,'#c0392b')}</td><td style="white-space:nowrap"><b class="bv-rd">₹${L(z.ex)} L</b></td><td>${hb(z.g,mg,'#1a7f42')}</td></tr>`).join('')}</tbody></table></div></div></div>
+   <div class="bv-foot">Discount % = discount ÷ freight before discount, on discounted GRs. The "above ${S.limit}%" amount assumes the same GRs would have booked at ${S.limit}%. Past data shows what moved together, it is not a full proof of cause.</div>`:'<div class="bv-note">No discount data in these months.</div>',
+   (X.deepRows.length?`<button type="button" class="bv-btn" data-bv="deep">Open ${I(X.deepRows.length)} GRs above ${S.limit}% (${ms(X.c)})</button>`:'')+XB); }
+
+/* ---------------- clicks ---------------- */
+const grs=(rows,lab)=>{ close(); if(rows.length&&window.openGrRows) openGrRows(rows,lab); };
+function click(e){ const t=e.target.closest&&e.target.closest('[data-bv]'); if(!t) return; const a=t.dataset.bv, l=t.dataset.l==null?null:+t.dataset.l, k=t.dataset.k, p=t.dataset.p==null?null:+t.dataset.p;
+  if(a==='close') close(); else if(a==='xl') excel(); else if(a==='disc') disc(); else if(a==='load') { GRYear.toggle(); render(); }
+  else if(a==='view'){ S.view=t.dataset.v; render(); } else if(a==='exp'){ S.open.has(k)?S.open.delete(k):S.open.add(k); render(); }
+  else if(a==='top') top(l,k,t.dataset.s==null?null:+t.dataset.s); else if(a==='n') top(T.l,T.k,T.s,t.dataset.v==='All'?'All':+t.dataset.v);
+  else if(a==='list') list(k,l,t.dataset.z);
+  else if(a==='acc'){ const m=T&&modal&&modal.contains(t); grs(scan(m?T.l:l,m?T.k:k,m?T.s:null,p).map(i=>D.rows[i]),`${D.name[p]} · ${ml(X.b)} and ${ml(X.c)}`); }
+  else if(a==='hist'){ const o=[]; for(let i=0;i<D.rows.length;i++) if(D.pid[i]===p) o.push(D.rows[i]); grs(o,D.name[p]+' · all loaded GRs'); }
+  else if(a==='deep') grs(X.deepRows,`Discount above ${S.limit}% · ${ml(X.c)}`); }
+page.addEventListener('click',click);
+page.addEventListener('change',e=>{ const k=e.target.dataset&&e.target.dataset.bvs; if(!k) return; const v=parseFloat(e.target.value);
+  if(k==='day') S.day=v>=1&&v<=31?Math.round(v):null; else { S[k]=v; if(k==='limit') try{ localStorage.setItem('grpnl_bv_limit',v); }catch(x){} else S.day=null; } render(); });
+window.BizView={ render, state:S, _:()=>({D,F,X}) };
 })();
 </script>
 
