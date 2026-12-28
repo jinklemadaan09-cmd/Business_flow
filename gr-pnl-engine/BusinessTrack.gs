@@ -100,12 +100,12 @@ function BT_run_(force) {
     if (gone.length) {
       var note = 'Last good numbers kept: older months (' + gone.join(', ') + ') could not be read. Tried again every hour';
       if (sh) DPA_sheet_(ss, BT_.DATA).getRange('L5').setValue(note);
-      if (top && T20_painted_(top) === 2) DPA_sheet_(ss, T20_.DATA).getRange('S5').setValue(note);
+      if (top && T20_painted_(top) === T20_.LAYOUT) DPA_sheet_(ss, T20_.DATA).getRange('U5').setValue(note);
       console.warn('Business Track: ' + note);
       return note + '.';
     }
     if (sh) BT_writeData_(ss, BT_match_(idx, typed.bt, dec));
-    if (top) why = T20_layout_(ss, top);   // only now: a new layout needs the data tab written right after it
+    if (top) why = T20_layout_(ss, top, WT_mi_(idx.last));   // only now: a new layout needs the data tab written right after it
     if (why) console.warn(T20_.TAB + ' not filled: ' + why);
     if (top && !why) T20_writeData_(ss, T20_build_(idx, typed.top, dec));
     props.setProperty(BT_.PROP, key);
