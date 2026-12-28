@@ -71,7 +71,7 @@ function BT_queue_(seconds) {
 }
 
 function BT_key_(state, typed, dec) {
-  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, typed]));
+  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, typed, T20_.LAYOUT]));
 }
 
 function BT_run_(force) {
@@ -87,8 +87,6 @@ function BT_run_(force) {
     var ss = SpreadsheetApp.openById(CA_.SPREADSHEET_ID), sh = ss.getSheetByName(BT_.TAB), top = ss.getSheetByName(T20_.TAB), why = '';
     if (!sh && !top) return 'Tabs "' + BT_.TAB + '" and "' + T20_.TAB + '" not found.';
     if (sh) BT_layout_(ss, sh);
-    if (top) why = T20_layout_(ss, top);
-    if (why) console.warn(T20_.TAB + ' not filled: ' + why);
     var typed = BT_typed_(ss), dec = XS_decisions_(), key = BT_key_(state, typed, dec);
     if (!force && props.getProperty(BT_.PROP) === key) return 'Nothing changed.';
 
@@ -102,11 +100,13 @@ function BT_run_(force) {
     if (gone.length) {
       var note = 'Last good numbers kept: older months (' + gone.join(', ') + ') could not be read. Tried again every hour';
       if (sh) DPA_sheet_(ss, BT_.DATA).getRange('L5').setValue(note);
-      if (top && !why) DPA_sheet_(ss, T20_.DATA).getRange('N5').setValue(note);
+      if (top && T20_painted_(top) === 2) DPA_sheet_(ss, T20_.DATA).getRange('S5').setValue(note);
       console.warn('Business Track: ' + note);
       return note + '.';
     }
     if (sh) BT_writeData_(ss, BT_match_(idx, typed.bt, dec));
+    if (top) why = T20_layout_(ss, top);   // only now: a new layout needs the data tab written right after it
+    if (why) console.warn(T20_.TAB + ' not filled: ' + why);
     if (top && !why) T20_writeData_(ss, T20_build_(idx, typed.top, dec));
     props.setProperty(BT_.PROP, key);
     if (JSON.stringify(BT_typed_(ss)) !== JSON.stringify(typed)) BT_queue_(60);   // names typed meanwhile

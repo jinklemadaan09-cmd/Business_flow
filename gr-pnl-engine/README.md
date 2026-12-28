@@ -145,9 +145,11 @@ Tab **Business Track** of the Sales Tracker: type a consignor in column A, its r
 
 # Top 20 track (`Top20Track.gs`)
 Tab **Top 20 track** of the Sales Tracker: business next to the typed Zone + Customer Name, filled in the same run as Business Track.
-- Filters in row 2: Month, From date, To date. They change column F (Business) only.
-- Column D = average per month for April to November 2026 (`T20_.FROM` / `T20_.TO`) = total / active months; column E = active months.
-  A month without business is not counted.
-- Zone wise: only business booked in the zone of column B counts (GUJARAT = Gujarat West). Names follow the dashboard's merged names. Column G shows the names that were added up; "Please check" = closest
-  name used, "Not found" = nothing used. In the North East zone (`T20_.RECEIVER_ZONES`) a name that is no consignor there is looked up as consignee (destination zone).
+- Filters in row 2: Month, From date, To date. They work on every number. The tab starts with April to November 2026.
+- Columns D:F = business booked in the zone of column B only (GUJARAT = Gujarat West): average per month, active months, total.
+  Columns G:I = the same for all zones together.
+- Active months = months of the picked period with business; average = their total / active months.
+- Names follow the dashboard's merged names. Column J shows the names that were added up; "Please check" = closest name used,
+  "Not found" = nothing used. In the North East zone (`T20_.RECEIVER_ZONES`) a name that is no consignor there is looked up as
+  consignee (destination zone).
 - If the archived half-year cannot be read, Business Track and Top 20 track keep their last numbers and say so in row 2.
