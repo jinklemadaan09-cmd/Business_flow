@@ -17,7 +17,9 @@
  * filter change shows at once. The tab is laid out once; after that only the hidden tab is written.
  *
  * Refresh: about a minute after a name is typed, and with the hourly Concised Analysis run when the dashboard
- * data, Name Groups or the names changed. Menu: Concised Analysis > Refresh Business Track.
+ * data, Name Groups or the names changed. Menu: Concised Analysis > Refresh Business Track + Top 20.
+ * The same run fills the tab "Top 20 track" (Top20Track.gs). When months moved to the archive cannot be read, nothing
+ * is written: both tabs keep their last numbers, say so in row 2, and the next hourly run tries again.
  */
 
 var BT_ = { TAB: 'Business Track', DATA: 'Business Track data', FIRST: 4, ALL: 'All', PROP: 'BT_KEY', BUSY: 'BT_RUNNING' };
@@ -38,20 +40,29 @@ function businessTrackRefresh() {
   return BT_run_(false);
 }
 
-/** Edit trigger on the Sales Tracker: a name in column A changed. */
+/** Edit trigger on the Sales Tracker: a name changed (Business Track column A, Top 20 track columns B:C). */
 function businessTrackEdit(e) {
   var rg = e && e.range;
-  if (!rg || rg.getColumn() > 1 || rg.getLastRow() < BT_.FIRST || rg.getSheet().getName() !== BT_.TAB) return;
-  BT_queue_(20);
+  if (!rg || rg.getColumn() > 3) return;
+  var tab = rg.getSheet().getName();
+  if ((tab === BT_.TAB && rg.getColumn() === 1 && rg.getLastRow() >= BT_.FIRST) ||
+      (tab === T20_.TAB && rg.getLastColumn() > 1 && rg.getLastRow() >= T20_.FIRST)) BT_queue_(20);
 }
 
 /** Hourly (concisedAnalysisScheduled): installs the edit trigger once and queues a refresh when something changed. */
 function BT_check_() {
   var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'businessTrackEdit'; });
   if (!has) ScriptApp.newTrigger('businessTrackEdit').forSpreadsheet(CA_.SPREADSHEET_ID).onEdit().create();
-  var state = loadState_(), sh = SpreadsheetApp.openById(CA_.SPREADSHEET_ID).getSheetByName(BT_.TAB);
-  if (!sh || !hasMaster_(state)) return;
-  if (PropertiesService.getScriptProperties().getProperty(BT_.PROP) !== BT_key_(state, BT_names_(sh), XS_decisions_())) BT_queue_(20);
+  var state = loadState_();
+  if (!hasMaster_(state)) return;
+  var typed = BT_typed_(SpreadsheetApp.openById(CA_.SPREADSHEET_ID));
+  if (PropertiesService.getScriptProperties().getProperty(BT_.PROP) !== BT_key_(state, typed, XS_decisions_())) BT_queue_(20);
+}
+
+/** What is typed in both tabs: { bt: [name], top: [[zone, name]] }, null for a tab that is not there. */
+function BT_typed_(ss) {
+  var sh = ss.getSheetByName(BT_.TAB), top = ss.getSheetByName(T20_.TAB);
+  return { bt: sh ? BT_names_(sh) : null, top: top ? T20_rows_(top) : null };
 }
 
 function BT_queue_(seconds) {
@@ -59,8 +70,8 @@ function BT_queue_(seconds) {
   ScriptApp.newTrigger('businessTrackRefresh').timeBased().after(seconds * 1000).create();
 }
 
-function BT_key_(state, names, dec) {
-  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, names]));
+function BT_key_(state, typed, dec) {
+  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, typed]));
 }
 
 function BT_run_(force) {
@@ -73,22 +84,34 @@ function BT_run_(force) {
   try {
     var state = loadState_();
     if (!hasMaster_(state)) return 'No master data yet.';
-    var ss = SpreadsheetApp.openById(CA_.SPREADSHEET_ID), sh = ss.getSheetByName(BT_.TAB);
-    if (!sh) return 'Tab "' + BT_.TAB + '" not found.';
-    BT_layout_(ss, sh);
-    var names = BT_names_(sh), dec = XS_decisions_(), key = BT_key_(state, names, dec);
+    var ss = SpreadsheetApp.openById(CA_.SPREADSHEET_ID), sh = ss.getSheetByName(BT_.TAB), top = ss.getSheetByName(T20_.TAB), why = '';
+    if (!sh && !top) return 'Tabs "' + BT_.TAB + '" and "' + T20_.TAB + '" not found.';
+    if (sh) BT_layout_(ss, sh);
+    if (top) why = T20_layout_(ss, top);
+    if (why) console.warn(T20_.TAB + ' not filled: ' + why);
+    var typed = BT_typed_(ss), dec = XS_decisions_(), key = BT_key_(state, typed, dec);
     if (!force && props.getProperty(BT_.PROP) === key) return 'Nothing changed.';
 
     var extra = WT_extraHistory_(state);
-    var m = BT_build_(function (each) {
+    var idx = BT_read_(function (each) {
       (state.masterParts || []).forEach(function (id) { each(state.headers, readJsonFile_(id).rows); });
       if (extra) extra(each);
-    }, names, dec);
-    if (!m.last) return 'No dated rows in the master data.';
-    BT_writeData_(ss, m);
+    });
+    if (!idx.last) return 'No dated rows in the master data.';
+    var gone = BT_unread_(state.frozenHalves, idx);
+    if (gone.length) {
+      var note = 'Last good numbers kept: older months (' + gone.join(', ') + ') could not be read. Tried again every hour';
+      if (sh) DPA_sheet_(ss, BT_.DATA).getRange('L5').setValue(note);
+      if (top && !why) DPA_sheet_(ss, T20_.DATA).getRange('N5').setValue(note);
+      console.warn('Business Track: ' + note);
+      return note + '.';
+    }
+    if (sh) BT_writeData_(ss, BT_match_(idx, typed.bt, dec));
+    if (top && !why) T20_writeData_(ss, T20_build_(idx, typed.top, dec));
     props.setProperty(BT_.PROP, key);
-    if (JSON.stringify(BT_names_(sh)) !== JSON.stringify(names)) BT_queue_(60);   // names typed meanwhile
-    return 'Updated: ' + names.length + ' consignors, data up to ' + WT_dmy_(m.last) + '.';
+    if (JSON.stringify(BT_typed_(ss)) !== JSON.stringify(typed)) BT_queue_(60);   // names typed meanwhile
+    return 'Updated: ' + (typed.bt || []).length + ' consignors, Top 20 ' + (why ? 'not filled (' + why + ')' : (typed.top || []).length + ' names') +
+      ', data up to ' + WT_dmy_(idx.last) + '.';
   } finally {
     props.deleteProperty(BT_.BUSY);
   }
@@ -97,16 +120,30 @@ function BT_run_(force) {
 
 /* ================================ numbers (pure, testable in Node) ================================ */
 
+/** Archived half-years (state.frozenHalves) with no row in the data that was read. */
+function BT_unread_(frozen, idx) {
+  return Object.keys(frozen || {}).sort().filter(function (k) {
+    for (var i = WT_mi_(frozen[k].start); i <= WT_mi_(frozen[k].end); i++) if (idx.have[i]) return false;
+    return true;
+  });
+}
+
 /**
  * eachFile(fn) calls fn(headers, rows) for the master parts first, then for the archived half-years.
- * names: as typed. dec: XS_decisions_().
- * Returns { first, last, months: [month index], missing: [month index], data: [[typed name, date, Rs]], status: [[typed name, text]] }.
+ * Returns { first, last, have: { month index: 1 }, by / cby: { consignor / consignee: { date: Rs } }, fr / cfr: { name: Rs },
+ * pan: { consignor: { PAN: GR count } } }.
  */
-function BT_build_(eachFile, names, dec) {
-  var by = {}, pan = {}, fr = {}, have = {}, seen = {}, first = '', last = '';
+function BT_read_(eachFile) {
+  var by = {}, pan = {}, fr = {}, cby = {}, cfr = {}, have = {}, seen = {}, first = '', last = '';
+  var add = function (days, sum, n, d, v) {
+    if (!n) return;
+    var o = days[n] || (days[n] = {});
+    o[d] = (o[d] || 0) + v;
+    sum[n] = (sum[n] || 0) + v;
+  };
   eachFile(function (h, rows) {
     var ix = {
-      gr: WT_colIn_(h, ['GR NO', 'GRNO']), d: WT_colIn_(h, ['GR DT', 'GR DATE']), p: WT_colIn_(h, ['CONSIGNOR', 'CNGR']),
+      gr: WT_colIn_(h, ['GR NO', 'GRNO']), d: WT_colIn_(h, ['GR DT', 'GR DATE']), p: WT_colIn_(h, ['CONSIGNOR', 'CNGR']), c: WT_colIn_(h, ['CONSIGNEE', 'CNGE']),
       pan: WT_colIn_(h, ['CONSIGNOR UNIQUE ID', 'CONSIGNOR PAN', 'PAN']), tf: WT_colIn_(h, ['TOTAL FREIGHT'])
     };
     if (ix.d < 0 || ix.p < 0 || ix.tf < 0) return;
@@ -121,13 +158,21 @@ function BT_build_(eachFile, names, dec) {
       if (!first || d < first) first = d;
       have[WT_mi_(d)] = 1;
       var p = WT_up_(r, ix.p), v = WT_n_(r[ix.tf]), id = WT_up_(r, ix.pan);
+      add(cby, cfr, WT_up_(r, ix.c), d, v);
       if (!p) return;
-      var o = by[p] || (by[p] = {});
-      o[d] = (o[d] || 0) + v;
-      fr[p] = (fr[p] || 0) + v;
+      add(by, fr, p, d, v);
       if (id) { var q = pan[p] || (pan[p] = {}); q[id] = (q[id] || 0) + 1; }
     });
   });
+  return { first: first, last: last, have: have, by: by, fr: fr, pan: pan, cby: cby, cfr: cfr };
+}
+
+/**
+ * idx: BT_read_(). names: as typed. dec: XS_decisions_().
+ * Returns { first, last, months: [month index], missing: [month index], data: [[typed name, date, Rs]], status: [[typed name, text]] }.
+ */
+function BT_match_(idx, names, dec) {
+  var by = idx.by, pan = idx.pan, fr = idx.fr, have = idx.have, first = idx.first, last = idx.last;
   var out = { first: first, last: last, months: [], missing: [], data: [], status: [] };
   if (!last) return out;
   for (var m = WT_mi_(last); m >= WT_mi_(first); m--) (have[m] ? out.months : out.missing).push(m);
