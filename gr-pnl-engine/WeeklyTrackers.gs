@@ -152,22 +152,24 @@ function WT_run_() {
 /**
  * Consignor history from half-years that were moved out of the engine (frozen, in the archive JSON),
  * so NBD / lost customers still see 6 months back. Returns a function(each) or null.
+ * problems (optional array) collects why something could not be read.
  */
-function WT_extraHistory_(state) {
+function WT_extraHistory_(state, problems) {
+  var fail = function (text) { console.warn(text); if (problems) problems.push(text); };
   var frozen = state.frozenHalves || {};
   var keys = Object.keys(frozen);
   if (!keys.length || typeof GRA_registry_ !== 'function' || typeof GRA_engineSs_ !== 'function') return null;
   var reg = [];
-  try { reg = GRA_registry_(GRA_engineSs_()); } catch (e) { console.warn('Archive list: ' + e.message); return null; }
+  try { reg = GRA_registry_(GRA_engineSs_()); } catch (e) { fail('Archive list: ' + e.message); return null; }
   var ids = reg.filter(function (x) { return x.part === 'JSON' && x.status === 'CURRENT' && keys.indexOf(x.key) >= 0; })
                .map(function (x) { return x.id; });
-  if (!ids.length) return null;
+  if (!ids.length) { fail('Archive list: no current file for ' + keys.join(', ')); return null; }
   return function (each) {
     ids.forEach(function (id) {
       try {
         var j = JSON.parse(Utilities.ungzip(DriveApp.getFileById(id).getBlob().setContentType('application/x-gzip')).getDataAsString());
         each(j.headers, j.rows);
-      } catch (e) { console.warn('Archive file ' + id + ': ' + e.message); /* history is shorter, nothing else changes */ }
+      } catch (e) { fail('Archive file ' + id + ': ' + e.message); /* history is shorter, nothing else changes */ }
     });
   };
 }
