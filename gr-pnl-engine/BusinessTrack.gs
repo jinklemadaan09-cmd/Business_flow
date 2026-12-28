@@ -130,13 +130,14 @@ function BT_unread_(frozen, idx) {
 
 /**
  * eachFile(fn) calls fn(headers, rows) for the master parts first, then for the archived half-years.
- * Returns { first, last, have: { month index: 1 }, by / cby: { consignor / consignee: { date: Rs } }, fr / cfr: { name: Rs },
- * pan: { consignor: { PAN: GR count } } }.
+ * Returns { first, last, have: { month index: 1 }, by: { consignor: { date: Rs } }, fr: { consignor: Rs },
+ * pan: { consignor: { PAN: GR count } }, from / to: { zone: { by, fr } } } (from = consignors per booking zone,
+ * to = consignees per destination zone, for Top20Track.gs).
  */
 function BT_read_(eachFile) {
-  var by = {}, pan = {}, fr = {}, cby = {}, cfr = {}, have = {}, seen = {}, first = '', last = '';
+  var by = {}, pan = {}, fr = {}, from = {}, to = {}, have = {}, seen = {}, first = '', last = '';
+  var zone = function (o, r, i) { var z = WT_zone_(i >= 0 ? r[i] : '').toUpperCase(); return o[z] || (o[z] = { by: {}, fr: {} }); };
   var add = function (days, sum, n, d, v) {
-    if (!n) return;
     var o = days[n] || (days[n] = {});
     o[d] = (o[d] || 0) + v;
     sum[n] = (sum[n] || 0) + v;
@@ -144,6 +145,7 @@ function BT_read_(eachFile) {
   eachFile(function (h, rows) {
     var ix = {
       gr: WT_colIn_(h, ['GR NO', 'GRNO']), d: WT_colIn_(h, ['GR DT', 'GR DATE']), p: WT_colIn_(h, ['CONSIGNOR', 'CNGR']), c: WT_colIn_(h, ['CONSIGNEE', 'CNGE']),
+      bz: WT_colIn_(h, ['BOOKING ZONE', 'ORIGIN ZONE']), dz: WT_colIn_(h, ['DESTINATION ZONE', 'DEST ZONE']),
       pan: WT_colIn_(h, ['CONSIGNOR UNIQUE ID', 'CONSIGNOR PAN', 'PAN']), tf: WT_colIn_(h, ['TOTAL FREIGHT'])
     };
     if (ix.d < 0 || ix.p < 0 || ix.tf < 0) return;
@@ -158,13 +160,15 @@ function BT_read_(eachFile) {
       if (!first || d < first) first = d;
       have[WT_mi_(d)] = 1;
       var p = WT_up_(r, ix.p), v = WT_n_(r[ix.tf]), id = WT_up_(r, ix.pan);
-      add(cby, cfr, WT_up_(r, ix.c), d, v);
+      var c = WT_up_(r, ix.c), z;
+      if (c) { z = zone(to, r, ix.dz); add(z.by, z.fr, c, d, v); }
       if (!p) return;
       add(by, fr, p, d, v);
+      z = zone(from, r, ix.bz); add(z.by, z.fr, p, d, v);
       if (id) { var q = pan[p] || (pan[p] = {}); q[id] = (q[id] || 0) + 1; }
     });
   });
-  return { first: first, last: last, have: have, by: by, fr: fr, pan: pan, cby: cby, cfr: cfr };
+  return { first: first, last: last, have: have, by: by, fr: fr, pan: pan, from: from, to: to };
 }
 
 /**

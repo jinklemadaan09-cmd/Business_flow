@@ -10,9 +10,9 @@
  *   Column F  Business of the picked period
  *   Column G  the dashboard names that were added up, or a hint when the name is not found
  *
- * Business = TOTAL FREIGHT, Rs Lacs, of the whole company (all zones), Head Office left out. Names follow the
- * dashboard's merged names (XS_canon_). Nothing is merged here. In the zones of T20_.RECEIVER_ZONES the list holds
- * receivers: a name that is no consignor is looked up as consignee, and column G says so.
+ * Business = TOTAL FREIGHT, Rs Lacs, booked in the zone of column B only (booking zone), Head Office left out. Names
+ * follow the dashboard's merged names (XS_canon_). Nothing is merged here. In the zones of T20_.RECEIVER_ZONES the list
+ * holds receivers: a name that is no consignor there is looked up as consignee (destination zone), and column G says so.
  *
  * It is refreshed together with Business Track (BT_run_ in BusinessTrack.gs), so the master is read once.
  */
@@ -34,21 +34,30 @@ function T20_build_(idx, rows, dec) {
   var start = T20_.FROM + '-01', a = WT_mi_(start), b = WT_mi_(T20_.TO + '-01');
   var out = { first: start, last: idx.last, months: [], data: [], status: [] };
   for (var m = WT_mi_(idx.last); m >= a; m--) if (idx.have[m]) out.months.push(m);
-  var sender = T20_finder_(idx.by, idx.fr, XS_canon_(dec, idx.pan, idx.fr), 'Consignor');
-  var receiver = null, usedBy = {};
+  var canon = { from: XS_canon_(dec, idx.pan, idx.fr), to: XS_canon_(dec, {}, {}) }, made = {}, usedBy = {};
+  var all = T20_finder_(idx.by, idx.fr, canon.from, 'Consignor');
+  var inZone = function (side, z) {
+    var k = side + '|' + z, o = idx[side][z];
+    return made[k] || (made[k] = T20_finder_(o.by, o.fr, canon[side], side === 'from' ? 'Consignor' : 'Consignee'));
+  };
   rows.forEach(function (r) {
-    var hit = sender(r[1]), as = '';
-    if (!hit.exact && T20_.RECEIVER_ZONES.indexOf(r[0].toUpperCase()) >= 0) {
-      if (!receiver) receiver = T20_finder_(idx.cby, idx.cfr, XS_canon_(dec, {}, {}), 'Consignee');
-      var c = receiver(r[1]);
-      if (c.names.length) { hit = c; as = 'As consignee (receiver). '; }
+    var key = r[0] + '|' + r[1], z = T20_zone_(r[0], idx.from), as = '', none = function (text) { out.status.push([key, 0, 0, text]); };
+    if (!z) { none('Not found: the dashboard has no zone "' + r[0] + '"'); return; }
+    var hit = inZone('from', z)(r[1]), other = hit.exact ? null : all(r[1]);
+    if (!hit.exact && T20_.RECEIVER_ZONES.indexOf(z) >= 0 && idx.to[z]) {
+      var c = inZone('to', z)(r[1]);
+      if (c.names.length) { hit = c; as = 'As consignee (receiver). '; other = null; }
       else hit = { names: [], hints: c.hints.map(function (x) { return x + ' (consignee)'; }).concat(hit.names.slice(0, 1), hit.hints).slice(0, 3) };
     }
-    var key = r[0] + '|' + r[1], by = as ? idx.cby : idx.by, sum = {}, mon = {};
-    if (!hit.names.length) {
-      out.status.push([key, 0, 0, 'Not found in the dashboard' + (hit.hints.length ? '. Did you mean: ' + hit.hints.join(' | ') : ', check the spelling')]);
+    if (other && other.names.length && (other.exact || !hit.names.length)) {   // the company is there, but books in other zones only
+      none('Not found in this zone. ' + (other.exact ? 'Business in other zones only: ' : 'Closest name, in other zones only: ') + other.names.join(' | '));
       return;
     }
+    if (!hit.names.length) {
+      none('Not found in this zone' + (hit.hints.length ? '. Did you mean: ' + hit.hints.join(' | ') : ', check the spelling'));
+      return;
+    }
+    var by = idx[as ? 'to' : 'from'][z].by, sum = {}, mon = {};
     hit.names.forEach(function (n) {
       Object.keys(by[n]).forEach(function (d) { if (d >= start) sum[d] = (sum[d] || 0) + by[n][d]; });
     });
@@ -59,13 +68,19 @@ function T20_build_(idx, rows, dec) {
     });
     var active = Object.keys(mon).filter(function (i) { return mon[i] > 0; });
     var total = active.reduce(function (s, i) { return s + mon[i]; }, 0);
-    var text = (hit.exact ? '' : 'Please check, closest name used. ') + as + (hit.unit ? 'Whole company, all units. ' : ''), id = as + hit.names.join('|');
+    var text = (hit.exact ? '' : 'Please check, closest name used. ') + as + (hit.unit ? 'All units in this zone. ' : ''), id = z + '|' + as + hit.names.join('|');
     if (usedBy[id]) text += 'Same business as "' + usedBy[id] + '" above. '; else usedBy[id] = r[1];
     text += hit.names.length > 1 ? hit.names.length + ' names merged: ' + hit.names.join(' | ') : '1 name: ' + hit.names[0];
     if (hit.same.length) text += '. Same-looking, not merged in the dashboard: ' + hit.same.join(' | ');
     out.status.push([key, active.length ? Math.round(total / active.length * 100) / 100 : 0, active.length, text]);
   });
   return out;
+}
+
+/** Typed zone -> zone of the data: "GUJARAT" = GUJARAT WEST. '' when there is none. */
+function T20_zone_(typed, zones) {
+  var z = WT_zone_(typed).toUpperCase(), like = Object.keys(zones).filter(function (x) { return x.indexOf(z + ' ') === 0; });
+  return zones[z] ? z : like.length === 1 ? like[0] : '';
 }
 
 /**
