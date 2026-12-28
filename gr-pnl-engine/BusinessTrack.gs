@@ -71,7 +71,7 @@ function BT_queue_(seconds) {
 }
 
 function BT_key_(state, typed, dec) {
-  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, typed, T20_.LAYOUT]));
+  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, typed, T20_.LAYOUT, T20_.RULES]));
 }
 
 function BT_run_(force) {

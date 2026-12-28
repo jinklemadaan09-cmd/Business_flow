@@ -20,6 +20,7 @@
 
 var T20_ = {
   TAB: 'Top 20 track', DATA: 'Top 20 data', HEAD: 3, FIRST: 4, LAYOUT: 2,
+  RULES: 2,   // raise it when the name matching changes: the next hourly run then fills the tab again
   FROM: '2026-04', TO: '2026-11',
   RECEIVER_ZONES: ['NORTH EAST']
 };
@@ -36,9 +37,20 @@ function T20_build_(idx, rows, dec) {
   var start = T20_.FROM + '-01', out = { first: start, last: idx.last, months: [], data: [], status: [] };
   for (var m = WT_mi_(idx.last); m >= WT_mi_(start); m--) if (idx.have[m]) out.months.push(m);
   var canon = { from: XS_canon_(dec, idx.pan, idx.fr), to: XS_canon_(dec, {}, {}) }, type = { from: 'Consignor', to: 'Consignee' };
-  var made = {}, spell = {}, usedBy = {}, all = T20_finder_(idx.by, idx.fr, canon.from, type.from);
+  var made = {}, spell = {}, usedBy = {};
+  // names are looked up among those with business since T20_.FROM: an old spelling must not hide the one used now
+  var recent = function (o) {
+    var by = {}, fr = {};
+    Object.keys(o.by).forEach(function (n) {
+      var v = 0, any = false;
+      Object.keys(o.by[n]).forEach(function (d) { if (d >= start) { any = true; v += o.by[n][d]; } });
+      if (any) { by[n] = o.by[n]; fr[n] = v; }
+    });
+    return { by: by, fr: fr };
+  };
+  var now = recent(idx), all = T20_finder_(now.by, now.fr, canon.from, type.from), ever = null;
   var inZone = function (side, z) {
-    var k = side + '|' + z, o = idx[side][z];
+    var k = side + '|' + z, o = made[k] ? null : recent(idx[side][z]);
     return made[k] || (made[k] = T20_finder_(o.by, o.fr, canon[side], type[side]));
   };
   var everywhere = function (side, names) {   // every spelling of these merged names, whatever the zone
@@ -63,17 +75,20 @@ function T20_build_(idx, rows, dec) {
   rows.forEach(function (r) {
     var key = r[0] + '|' + r[1], z = T20_zone_(r[0], idx.from), side = 'from', text = '';
     if (!z) { out.status.push([key, 'Not found: the dashboard has no zone "' + r[0] + '"']); return; }
-    var hit = inZone('from', z)(r[1]), other = all(r[1]);
-    if (!hit.exact && T20_.RECEIVER_ZONES.indexOf(z) >= 0 && idx.to[z]) {
+    var hit = inZone('from', z)(r[1]), other = all(r[1]), receivers = T20_.RECEIVER_ZONES.indexOf(z) >= 0 && idx.to[z];
+    if (!hit.exact && receivers) {
       var c = inZone('to', z)(r[1]);
       if (c.names.length) { hit = c; side = 'to'; }
       else hit = { names: [], hints: c.hints.map(function (x) { return x + ' (consignee)'; }).concat(hit.names.slice(0, 1), hit.hints).slice(0, 3) };
     }
-    if (side === 'from' && !hit.exact && other.names.length && (other.exact || !hit.names.length)) {   // books in other zones only
+    if (side === 'from' && !hit.exact && other.names.length && (other.exact || (!hit.names.length && !receivers))) {   // books in other zones only
       hit = other;
       text = 'No business in this zone, only in other zones. ';
     }
     if (!hit.names.length) {
+      if (!ever) ever = T20_finder_(idx.by, idx.fr, canon.from, type.from);
+      var old = ever(r[1]);
+      if (old.exact) { out.status.push([key, 'Not found since ' + WT_mlab_(WT_mi_(start)) + ', only older business: ' + old.names.join(' | ')]); return; }
       out.status.push([key, 'Not found' + (hit.hints.length ? '. Did you mean: ' + hit.hints.join(' | ') : ', check the spelling')]);
       return;
     }
@@ -93,6 +108,7 @@ function T20_build_(idx, rows, dec) {
     Object.keys(sum).sort().forEach(function (d) {
       out.data.push([key, d, Math.round(sum[d][0] * 100) / 100, Math.round(sum[d][1] * 100) / 100]);
     });
+    names = names.filter(function (n) { return total[n] !== undefined; });
     names.sort(function (x, y) { return (total[y] || 0) - (total[x] || 0); });
     var id = z + '|' + side + '|' + names.join('|');
     text = (hit.exact ? '' : 'Please check, closest name used. ') + text + (side === 'to' ? 'As consignee (receiver). ' : '') + (hit.unit ? 'All units. ' : '');
