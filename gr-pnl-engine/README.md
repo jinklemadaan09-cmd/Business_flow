@@ -140,5 +140,14 @@ Tab **Business Track** of the Sales Tracker: type a consignor in column A, its r
 - Filters in row 2: Month, From date, To date (blank = no limit; month and dates work together).
 - Column B = Total Revenue of the picked period, column C = Complete Total Revenue (every month, archived half-years included), Rs Lacs.
 - Column D says which dashboard names were added up (Name Groups + same PAN), or suggests names when none is found.
-- Refresh: about a minute after a name is typed, hourly when something changed, and **Concised Analysis > Refresh Business Track**.
+- Refresh: about a minute after a name is typed, hourly when something changed, and **Concised Analysis > Refresh Business Track + Top 20**.
   The first hourly run lays the tab out and installs the edit trigger.
+
+# Top 20 track (`Top20Track.gs`)
+Tab **Top 20 track** of the Sales Tracker: business next to the typed Zone + Customer Name, filled in the same run as Business Track.
+- Filters in row 2: Month, From date, To date. They change column F (Business) only.
+- Column D = average per month for April to November 2026 (`T20_.FROM` / `T20_.TO`) = total / active months; column E = active months.
+  A month without business is not counted.
+- Zone wise: only business booked in the zone of column B counts (GUJARAT = Gujarat West). Names follow the dashboard's merged names. Column G shows the names that were added up; "Please check" = closest
+  name used, "Not found" = nothing used. In the North East zone (`T20_.RECEIVER_ZONES`) a name that is no consignor there is looked up as consignee (destination zone).
+- If the archived half-year cannot be read, Business Track and Top 20 track keep their last numbers and say so in row 2.

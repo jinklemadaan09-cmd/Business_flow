@@ -91,7 +91,7 @@ function CA_menu_(ui) {
     .addItem('Turn on hourly update', 'concisedAnalysisOn')
     .addItem('Turn off hourly update', 'concisedAnalysisOff')
     .addSeparator()
-    .addItem('Refresh Business Track', 'businessTrackUpdate');
+    .addItem('Refresh Business Track + Top 20', 'businessTrackUpdate');
 }
 
 function concisedAnalysisOn() {

@@ -158,7 +158,7 @@ function WT_extraHistory_(state) {
   var keys = Object.keys(frozen);
   if (!keys.length || typeof GRA_registry_ !== 'function' || typeof GRA_engineSs_ !== 'function') return null;
   var reg = [];
-  try { reg = GRA_registry_(GRA_engineSs_()); } catch (e) { return null; }
+  try { reg = GRA_registry_(GRA_engineSs_()); } catch (e) { console.warn('Archive list: ' + e.message); return null; }
   var ids = reg.filter(function (x) { return x.part === 'JSON' && x.status === 'CURRENT' && keys.indexOf(x.key) >= 0; })
                .map(function (x) { return x.id; });
   if (!ids.length) return null;
@@ -167,7 +167,7 @@ function WT_extraHistory_(state) {
       try {
         var j = JSON.parse(Utilities.ungzip(DriveApp.getFileById(id).getBlob().setContentType('application/x-gzip')).getDataAsString());
         each(j.headers, j.rows);
-      } catch (e) { /* archive unreadable: history is shorter, nothing else changes */ }
+      } catch (e) { console.warn('Archive file ' + id + ': ' + e.message); /* history is shorter, nothing else changes */ }
     });
   };
 }
