@@ -1,0 +1,280 @@
+/**
+ * BUSINESSTRACK.GS
+ * ----------------
+ * Tab "Business Track" of the Sales Tracker sheet: the reader types consignor names in column A (row 4 on) and
+ * their total revenue shows next to them, for a Month and / or a From - To date picked at the top.
+ *
+ *   Row 1-2   filters: B2 Month (All = every month), C2 From date, D2 To date. Blank date = no limit.
+ *             Month and dates work together (both must fit).
+ *   Column B  Total Revenue of the picked period
+ *   Column C  Complete Total Revenue: every month there is, half-years moved to the archive included
+ *   Column D  the dashboard names that were added up, or a hint when the name is not found
+ *
+ * Names follow the dashboard's merged names (Name Groups + same PAN), see XS_canon_ in CrossSellSummary.gs.
+ * Nothing is merged here. Revenue = TOTAL FREIGHT, Rs Lacs. Head Office GRs are left out, as in the other tabs.
+ *
+ * Columns B:D are formulas over the hidden tab "Business Track data" (revenue per listed name and day), so a
+ * filter change shows at once. The tab is laid out once; after that only the hidden tab is written.
+ *
+ * Refresh: about a minute after a name is typed, and with the hourly Concised Analysis run when the dashboard
+ * data, Name Groups or the names changed. Menu: Concised Analysis > Refresh Business Track.
+ */
+
+var BT_ = { TAB: 'Business Track', DATA: 'Business Track data', FIRST: 4, ALL: 'All', PROP: 'BT_KEY', BUSY: 'BT_RUNNING' };
+
+
+/* ================================ run ================================ */
+
+/** Menu: refresh now. */
+function businessTrackUpdate() {
+  var msg = BT_run_(true);
+  try { SpreadsheetApp.getActiveSpreadsheet().toast(msg, BT_.TAB, 8); } catch (e) { /* no UI */ }
+  return msg;
+}
+
+/** One-off, queued by BT_check_ or after a name was typed. */
+function businessTrackRefresh() {
+  removeTriggers_('businessTrackRefresh');
+  return BT_run_(false);
+}
+
+/** Edit trigger on the Sales Tracker: a name in column A changed. */
+function businessTrackEdit(e) {
+  var rg = e && e.range;
+  if (!rg || rg.getColumn() > 1 || rg.getLastRow() < BT_.FIRST || rg.getSheet().getName() !== BT_.TAB) return;
+  BT_queue_(20);
+}
+
+/** Hourly (concisedAnalysisScheduled): installs the edit trigger once and queues a refresh when something changed. */
+function BT_check_() {
+  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'businessTrackEdit'; });
+  if (!has) ScriptApp.newTrigger('businessTrackEdit').forSpreadsheet(CA_.SPREADSHEET_ID).onEdit().create();
+  var state = loadState_(), sh = SpreadsheetApp.openById(CA_.SPREADSHEET_ID).getSheetByName(BT_.TAB);
+  if (!sh || !hasMaster_(state)) return;
+  if (PropertiesService.getScriptProperties().getProperty(BT_.PROP) !== BT_key_(state, BT_names_(sh), XS_decisions_())) BT_queue_(20);
+}
+
+function BT_queue_(seconds) {
+  removeTriggers_('businessTrackRefresh');
+  ScriptApp.newTrigger('businessTrackRefresh').timeBased().after(seconds * 1000).create();
+}
+
+function BT_key_(state, names, dec) {
+  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), dec, names]));
+}
+
+function BT_run_(force) {
+  var props = PropertiesService.getScriptProperties(), busy = Number(props.getProperty(BT_.BUSY) || 0);
+  if (busy && Date.now() - busy < 6 * 60 * 1000) {
+    if (!force) BT_queue_(60);
+    return 'A refresh is already running.';
+  }
+  props.setProperty(BT_.BUSY, String(Date.now()));
+  try {
+    var state = loadState_();
+    if (!hasMaster_(state)) return 'No master data yet.';
+    var ss = SpreadsheetApp.openById(CA_.SPREADSHEET_ID), sh = ss.getSheetByName(BT_.TAB);
+    if (!sh) return 'Tab "' + BT_.TAB + '" not found.';
+    BT_layout_(ss, sh);
+    var names = BT_names_(sh), dec = XS_decisions_(), key = BT_key_(state, names, dec);
+    if (!force && props.getProperty(BT_.PROP) === key) return 'Nothing changed.';
+
+    var extra = WT_extraHistory_(state);
+    var m = BT_build_(function (each) {
+      (state.masterParts || []).forEach(function (id) { each(state.headers, readJsonFile_(id).rows); });
+      if (extra) extra(each);
+    }, names, dec);
+    if (!m.last) return 'No dated rows in the master data.';
+    BT_writeData_(ss, m);
+    props.setProperty(BT_.PROP, key);
+    if (JSON.stringify(BT_names_(sh)) !== JSON.stringify(names)) BT_queue_(60);   // names typed meanwhile
+    return 'Updated: ' + names.length + ' consignors, data up to ' + WT_dmy_(m.last) + '.';
+  } finally {
+    props.deleteProperty(BT_.BUSY);
+  }
+}
+
+
+/* ================================ numbers (pure, testable in Node) ================================ */
+
+/**
+ * eachFile(fn) calls fn(headers, rows) for the master parts first, then for the archived half-years.
+ * names: as typed. dec: XS_decisions_().
+ * Returns { first, last, months: [month index], missing: [month index], data: [[typed name, date, Rs]], status: [[typed name, text]] }.
+ */
+function BT_build_(eachFile, names, dec) {
+  var by = {}, pan = {}, fr = {}, have = {}, seen = {}, first = '', last = '';
+  eachFile(function (h, rows) {
+    var ix = {
+      gr: WT_colIn_(h, ['GR NO', 'GRNO']), d: WT_colIn_(h, ['GR DT', 'GR DATE']), p: WT_colIn_(h, ['CONSIGNOR', 'CNGR']),
+      pan: WT_colIn_(h, ['CONSIGNOR UNIQUE ID', 'CONSIGNOR PAN', 'PAN']), tf: WT_colIn_(h, ['TOTAL FREIGHT'])
+    };
+    if (ix.d < 0 || ix.p < 0 || ix.tf < 0) return;
+    var ho = WT_hoCols_(h);
+    rows.forEach(function (r) {
+      var d = r[ix.d];
+      if (typeof d !== 'string' || d.length < 10 || WT_hoRow_(r, ho)) return;
+      var gr = ix.gr >= 0 ? WT_txt_(r[ix.gr]).replace(/\.0$/, '') : '';
+      if (gr) { if (seen[gr]) return; seen[gr] = 1; }   // a half-year both in the master and in the archive
+      d = d.slice(0, 10);
+      if (d > last) last = d;
+      if (!first || d < first) first = d;
+      have[WT_mi_(d)] = 1;
+      var p = WT_up_(r, ix.p), v = WT_n_(r[ix.tf]), id = WT_up_(r, ix.pan);
+      if (!p) return;
+      var o = by[p] || (by[p] = {});
+      o[d] = (o[d] || 0) + v;
+      fr[p] = (fr[p] || 0) + v;
+      if (id) { var q = pan[p] || (pan[p] = {}); q[id] = (q[id] || 0) + 1; }
+    });
+  });
+  var out = { first: first, last: last, months: [], missing: [], data: [], status: [] };
+  if (!last) return out;
+  for (var m = WT_mi_(last); m >= WT_mi_(first); m--) (have[m] ? out.months : out.missing).push(m);
+
+  var canon = XS_canon_(dec, pan, fr), spell = {}, byCore = {};
+  Object.keys(by).forEach(function (n) { var g = canon('Consignor', n); (spell[g] || (spell[g] = [])).push(n); });
+  Object.keys(spell).forEach(function (g) { var k = XS_core_(g); if (k) (byCore[k] || (byCore[k] = [])).push(g); });
+  var rev = function (g) { return spell[g].reduce(function (s, n) { return s + fr[n]; }, 0); };
+
+  // words of every spelling, to find a short or slightly different name ("Lotte India", "Richa Cables")
+  var words = [];
+  Object.keys(spell).forEach(function (g) { spell[g].concat(g).forEach(function (n) { words.push([g, BT_words_(n)]); }); });
+  var starting = function (w) {   // groups with a spelling that starts with these words
+    var hit = {};
+    if (w.length) words.forEach(function (x) { if (w.every(function (y, i) { return x[1][i] === y; })) hit[x[0]] = 1; });
+    return Object.keys(hit).sort(function (a, b) { return rev(b) - rev(a); });
+  };
+
+  var usedBy = {};
+  names.forEach(function (typed) {
+    var up = typed.toUpperCase(), g = canon('Consignor', up), like = byCore[XS_core_(up)] || [], text = '';
+    if (!spell[g] && like.length === 1) g = like[0];   // typed without PVT. LTD. and only one such consignor
+    if (!spell[g] && !like.length) {
+      var w = BT_words_(up);
+      like = starting(w);
+      if (like.length === 1) { g = like[0]; text = 'Closest name used. '; }
+      else if (!like.length) like = starting(w.slice(0, 1));
+    }
+    if (spell[g]) {
+      var list = spell[g].slice().sort(function (a, b) { return fr[b] - fr[a]; }), sum = {};
+      list.forEach(function (n) { Object.keys(by[n]).forEach(function (d) { sum[d] = (sum[d] || 0) + by[n][d]; }); });
+      Object.keys(sum).sort().forEach(function (d) { out.data.push([typed, d, Math.round(sum[d] * 100) / 100]); });
+      if (usedBy[g]) text += 'Same consignor as "' + usedBy[g] + '" above. ';
+      else usedBy[g] = typed;
+      text += list.length > 1 ? list.length + ' names merged: ' + list.join(' | ') : '1 name: ' + list[0];
+      like = like.filter(function (x) { return x !== g; });
+      if (like.length) text += '. Same-looking, not merged: ' + like.slice(0, 5).join(' | ');
+    } else {
+      text = 'Not found as a consignor in the dashboard' + (like.length ? '. Did you mean: ' + like.slice(0, 5).join(' | ') : ', check the spelling');
+    }
+    out.status.push([typed, text]);
+  });
+  return out;
+}
+
+/** Words of a name without PVT / LTD, COMPANY = CO, no plural S: "RICHA CABLES P LTD" = [RICHA, CABLE]. */
+function BT_words_(n) {
+  return n.toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\b(P|PVT|PRIVATE|LTD|LIMITED|LLP)\b/g, ' ').replace(/\bCOMPANY\b/g, 'CO')
+    .trim().split(/\s+/).filter(Boolean).map(function (w) { return w.length > 3 ? w.replace(/S$/, '') : w; });
+}
+
+
+/* ================================ sheet ================================ */
+
+/** Typed names, single spaces, each once (any case). */
+function BT_names_(sh) {
+  if (sh.getLastRow() < 1) return [];
+  var seen = {}, v = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues();
+  return v.slice(BT_painted_(sh) ? BT_.FIRST - 1 : 0).map(function (r) { return WT_txt_(r[0]); }).filter(function (n) {
+    var k = n.toUpperCase();
+    if (!n || seen[k]) return false;
+    return (seen[k] = true);
+  });
+}
+
+function BT_painted_(sh) { return sh.getRange('B3').getFormula().indexOf(BT_.DATA) >= 0; }
+
+/** Formulas of the tab for the names in rows a..b, columns B:D. */
+function BT_formulas_(a, b) {
+  var D = "'" + BT_.DATA + "'!", out = [];
+  for (var r = a; r <= b; r++) {
+    var n = 'TRIM($A' + r + ')', sum = 'SUMIFS(' + D + '$C:$C,' + D + '$A:$A,' + n;
+    var cell = function (x) {
+      return '=IF($A' + r + '="","",IF(ISNA(MATCH(' + n + ',' + D + '$E:$E,0)),"Updating",' + x + ')/100000))';
+    };
+    out.push([
+      cell(sum + ',' + D + '$B:$B,">="&' + D + '$L$1,' + D + '$B:$B,"<="&' + D + '$L$2'),
+      cell(sum),
+      '=IF($A' + r + '="","",IFERROR(VLOOKUP(' + n + ',' + D + '$E:$F,2,FALSE),"Updating, about 2 minutes"))'
+    ]);
+  }
+  return out;
+}
+
+function BT_heads_() {
+  var D = "'" + BT_.DATA + "'!", F = '"dd-mmm-yy"';
+  var span = function (a, b) { return 'TEXT(' + D + a + ',' + F + ')&" to "&TEXT(' + D + b + ',' + F + ')'; };
+  return ['="Total Revenue (Rs Lacs)"&CHAR(10)&IF(' + D + '$L$1>' + D + '$L$2,"no days in this period",' + span('$L$1', '$L$2') + ')',
+    '="Complete Total Revenue (Rs Lacs)"&CHAR(10)&' + span('$L$3', '$L$4')];
+}
+
+/** Lays the tab out once. The names stay as typed; anything already next to them moves to the right. */
+function BT_layout_(ss, sh) {
+  if (BT_painted_(sh)) return;
+  var C = DPA_.COLORS, top = 1, last = sh.getLastRow();
+  if (last && sh.getLastColumn() > 1 && sh.getRange(1, 2, last, 3).getDisplayValues().join('').replace(/,/g, '')) sh.insertColumnsAfter(1, 3);
+  if (last) {
+    var v = sh.getRange(1, 1, last, 1).getDisplayValues();
+    while (top <= last && !WT_txt_(v[top - 1][0])) top++;
+  }
+  if (last && top < BT_.FIRST) sh.insertRowsBefore(1, BT_.FIRST - top);
+  DPA_fit_(sh, BT_.FIRST + 1, 4);
+
+  var data = DPA_sheet_(ss, BT_.DATA), n = sh.getMaxRows() - BT_.FIRST + 1;
+  if (!data.isSheetHidden()) data.hideSheet();
+  DPA_fit_(data, 2, 12);
+  sh.getRange('A1:D1').setValues([['Filters (blank date = no limit)', 'Month', 'From date', 'To date']])
+    .setFontColor(C.sub).setFontWeight('bold');
+  sh.getRange('A2').setFormula("='" + BT_.DATA + "'!$L$5").setFontColor(C.sub);
+  sh.getRange('B2').setNumberFormat('@').setValue(BT_.ALL).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInRange(data.getRange('H1:H'), true).setAllowInvalid(false).build());
+  sh.getRange('C2:D2').setNumberFormat('dd-mmm-yy').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireDate().setAllowInvalid(false).setHelpText('Pick a date, or clear the cell for no limit.').build());
+  sh.getRange('B1:D2').setHorizontalAlignment('center');
+  sh.getRange('B2:D2').setBackground(C.ctl).setFontWeight('bold').setFontColor(C.head)
+    .setBorder(true, true, true, true, true, false, C.head, SpreadsheetApp.BorderStyle.SOLID);
+  var h = BT_heads_();
+  sh.getRange('A3:D3').setValues([['Consignor', h[0], h[1], 'Names in dashboard (auto)']]);
+  DPA_head_(sh.getRange('A3:D3'));
+  sh.getRange(BT_.FIRST, 2, n, 3).setFormulas(BT_formulas_(BT_.FIRST, sh.getMaxRows()));
+  sh.getRange(BT_.FIRST, 2, n, 2).setNumberFormat('#,##0.00;-#,##0.00;"-"').setHorizontalAlignment('right');
+  sh.getRange(BT_.FIRST, 4, n, 1).setFontColor(C.sub).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  sh.setColumnWidth(1, 320); sh.setColumnWidth(2, 190); sh.setColumnWidth(3, 230); sh.setColumnWidth(4, 460);
+  sh.setRowHeight(3, 40);
+  sh.setFrozenRows(3);
+}
+
+/** Hidden tab: A:C revenue, E:F names, H:I months, K:L helpers used by the formulas. */
+function BT_writeData_(ss, m) {
+  var sh = DPA_sheet_(ss, BT_.DATA), T = "'" + BT_.TAB + "'!";
+  var rows = [['Consignor', 'Date', 'Total Freight (Rs)']].concat(m.data);
+  var st = [['Consignor', 'Names in dashboard']].concat(m.status);
+  var mo = [[BT_.ALL, '']].concat(m.months.map(function (i) { return [WT_mlab_(i), WT_mdate_(i, 1)]; }));
+  var miss = m.missing.length ? '. Not loaded: ' + m.missing.map(WT_mlab_).join(', ') : '';
+  var start = 'IFERROR(VLOOKUP(' + T + '$B$2,$H$2:$I,2,FALSE),0)';
+  sh.clearContents();
+  DPA_fit_(sh, Math.max(rows.length, st.length, mo.length) + 1, 12);
+  sh.getRange('A:A').setNumberFormat('@'); sh.getRange('E:F').setNumberFormat('@'); sh.getRange('H:H').setNumberFormat('@');
+  sh.getRange('B:B').setNumberFormat('dd-mm-yyyy'); sh.getRange('I:I').setNumberFormat('dd-mm-yyyy');
+  DPA_put_(sh, 1, 1, rows, [1]);
+  DPA_put_(sh, 1, 5, st);
+  DPA_put_(sh, 1, 8, mo, [1]);
+  sh.getRange('K1:K5').setValues([['From'], ['To'], ['First day'], ['Last day'], ['Note']]);
+  sh.getRange('L3:L4').setValues([[DPA_date_(m.first)], [DPA_date_(m.last)]]);
+  sh.getRange('L1').setFormula('=MAX(N(' + T + '$C$2),' + start + ',$L$3)');
+  sh.getRange('L2').setFormula('=MIN(IF(N(' + T + '$D$2)>0,' + T + '$D$2,$L$4),IF(' + start + '>0,EOMONTH(' + start + ',0),$L$4),$L$4)');
+  sh.getRange('L1:L4').setNumberFormat('dd-mm-yyyy');
+  sh.getRange('L5').setValue('Data up to ' + WT_dmy_(m.last) + miss);
+  if (!sh.isSheetHidden()) sh.hideSheet();
+}

@@ -89,7 +89,9 @@ function CA_menu_(ui) {
   return ui.createMenu('Concised Analysis')
     .addItem('Update now', 'concisedAnalysisUpdate')
     .addItem('Turn on hourly update', 'concisedAnalysisOn')
-    .addItem('Turn off hourly update', 'concisedAnalysisOff');
+    .addItem('Turn off hourly update', 'concisedAnalysisOff')
+    .addSeparator()
+    .addItem('Refresh Business Track', 'businessTrackUpdate');
 }
 
 function concisedAnalysisOn() {
@@ -104,7 +106,10 @@ function concisedAnalysisOff() {
 }
 
 /** Hourly: only rebuilds when the master data or the day changed. */
-function concisedAnalysisScheduled() { return CA_run_(false); }
+function concisedAnalysisScheduled() {
+  try { BT_check_(); } catch (e) { console.warn('Business Track: ' + e.message); }   // BusinessTrack.gs, same sheet
+  return CA_run_(false);
+}
 
 /** Menu: always rebuilds. */
 function concisedAnalysisUpdate() {
