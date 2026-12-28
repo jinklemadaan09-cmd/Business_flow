@@ -5,21 +5,23 @@
  * the numbers next to them come from the dashboard data.
  *
  *   Row 1-2    filters: D2 Month (All = every month from April 2026), E2 From date, F2 To date. Blank date = no limit.
- *              They work on every number. The tab starts with T20_.FROM to T20_.TO.
- *   Columns D:F  business booked in the zone of column B only: average per month, active months, total
- *   Columns G:I  the same for all zones together
- *   Column J     the dashboard names that were added up, or a hint when the name is not found
+ *              They work on all numbers but the single month. The tab starts with T20_.FROM to T20_.TO.
+ *              I2 Single month, J2 From date, K2 To date do the same for the single month columns G and K only.
+ *   Columns D:G  business booked in the zone of column B only: average per month, active months, total, single month
+ *   Columns H:K  the same for all zones together
+ *   Column L     the dashboard names that were added up, or a hint when the name is not found
  *
  * Active months = months of the picked period with business; average = their total / active months, so a month without
  * business is not counted. Business = TOTAL FREIGHT, Rs Lacs, Head Office left out; zone = booking zone. Names follow the
  * dashboard's merged names (XS_canon_). Nothing is merged here. In the zones of T20_.RECEIVER_ZONES the list holds
- * receivers: a name that is no consignor there is looked up as consignee (destination zone), and column J says so.
+ * receivers: a name that is no consignor there is looked up as consignee (destination zone), and column L says so.
  *
  * It is refreshed together with Business Track (BT_run_ in BusinessTrack.gs), so the master is read once.
  */
 
 var T20_ = {
-  TAB: 'Top 20 track', DATA: 'Top 20 data', HEAD: 3, FIRST: 4, LAYOUT: 2,
+  TAB: 'Top 20 track', DATA: 'Top 20 data', HEAD: 3, FIRST: 4, LAYOUT: 3,
+  RULES: 2,   // raise it when the name matching changes: the next hourly run then fills the tab again
   FROM: '2026-04', TO: '2026-11',
   RECEIVER_ZONES: ['NORTH EAST']
 };
@@ -36,9 +38,20 @@ function T20_build_(idx, rows, dec) {
   var start = T20_.FROM + '-01', out = { first: start, last: idx.last, months: [], data: [], status: [] };
   for (var m = WT_mi_(idx.last); m >= WT_mi_(start); m--) if (idx.have[m]) out.months.push(m);
   var canon = { from: XS_canon_(dec, idx.pan, idx.fr), to: XS_canon_(dec, {}, {}) }, type = { from: 'Consignor', to: 'Consignee' };
-  var made = {}, spell = {}, usedBy = {}, all = T20_finder_(idx.by, idx.fr, canon.from, type.from);
+  var made = {}, spell = {}, usedBy = {};
+  // names are looked up among those with business since T20_.FROM: an old spelling must not hide the one used now
+  var recent = function (o) {
+    var by = {}, fr = {};
+    Object.keys(o.by).forEach(function (n) {
+      var v = 0, any = false;
+      Object.keys(o.by[n]).forEach(function (d) { if (d >= start) { any = true; v += o.by[n][d]; } });
+      if (any) { by[n] = o.by[n]; fr[n] = v; }
+    });
+    return { by: by, fr: fr };
+  };
+  var now = recent(idx), all = T20_finder_(now.by, now.fr, canon.from, type.from), ever = null;
   var inZone = function (side, z) {
-    var k = side + '|' + z, o = idx[side][z];
+    var k = side + '|' + z, o = made[k] ? null : recent(idx[side][z]);
     return made[k] || (made[k] = T20_finder_(o.by, o.fr, canon[side], type[side]));
   };
   var everywhere = function (side, names) {   // every spelling of these merged names, whatever the zone
@@ -63,17 +76,20 @@ function T20_build_(idx, rows, dec) {
   rows.forEach(function (r) {
     var key = r[0] + '|' + r[1], z = T20_zone_(r[0], idx.from), side = 'from', text = '';
     if (!z) { out.status.push([key, 'Not found: the dashboard has no zone "' + r[0] + '"']); return; }
-    var hit = inZone('from', z)(r[1]), other = all(r[1]);
-    if (!hit.exact && T20_.RECEIVER_ZONES.indexOf(z) >= 0 && idx.to[z]) {
+    var hit = inZone('from', z)(r[1]), other = all(r[1]), receivers = T20_.RECEIVER_ZONES.indexOf(z) >= 0 && idx.to[z];
+    if (!hit.exact && receivers) {
       var c = inZone('to', z)(r[1]);
       if (c.names.length) { hit = c; side = 'to'; }
       else hit = { names: [], hints: c.hints.map(function (x) { return x + ' (consignee)'; }).concat(hit.names.slice(0, 1), hit.hints).slice(0, 3) };
     }
-    if (side === 'from' && !hit.exact && other.names.length && (other.exact || !hit.names.length)) {   // books in other zones only
+    if (side === 'from' && !hit.exact && other.names.length && (other.exact || (!hit.names.length && !receivers))) {   // books in other zones only
       hit = other;
       text = 'No business in this zone, only in other zones. ';
     }
     if (!hit.names.length) {
+      if (!ever) ever = T20_finder_(idx.by, idx.fr, canon.from, type.from);
+      var old = ever(r[1]);
+      if (old.exact) { out.status.push([key, 'Not found since ' + WT_mlab_(WT_mi_(start)) + ', only older business: ' + old.names.join(' | ')]); return; }
       out.status.push([key, 'Not found' + (hit.hints.length ? '. Did you mean: ' + hit.hints.join(' | ') : ', check the spelling')]);
       return;
     }
@@ -93,6 +109,7 @@ function T20_build_(idx, rows, dec) {
     Object.keys(sum).sort().forEach(function (d) {
       out.data.push([key, d, Math.round(sum[d][0] * 100) / 100, Math.round(sum[d][1] * 100) / 100]);
     });
+    names = names.filter(function (n) { return total[n] !== undefined; });
     names.sort(function (x, y) { return (total[y] || 0) - (total[x] || 0); });
     var id = z + '|' + side + '|' + names.join('|');
     text = (hit.exact ? '' : 'Please check, closest name used. ') + text + (side === 'to' ? 'As consignee (receiver). ' : '') + (hit.unit ? 'All units. ' : '');
@@ -231,19 +248,19 @@ function T20_rows_(sh) {
   });
 }
 
-/** 0 = not laid out, 1 = the first layout (zone columns only, names in G), 2 = this layout. */
+/** 0 = not laid out, 1 = zone columns only (names in G), 2 = with all zones (names in J), 3 = this layout. */
 function T20_painted_(sh) {
   var on = function (c) { return sh.getMaxColumns() >= c && sh.getRange(T20_.HEAD, c).getFormula().indexOf(T20_.DATA) >= 0; };
-  return on(9) ? 2 : on(6) ? 1 : 0;
+  return on(11) ? 3 : on(9) ? 2 : on(6) ? 1 : 0;
 }
 
-/** Formulas for the rows a..b, columns D:J. */
+/** Formulas for the rows a..b, columns D:L. */
 function T20_formulas_(a, b) {
   var D = "'" + T20_.DATA + "'!", out = [];
   for (var r = a; r <= b; r++) {
-    out.push([2, 3, 4, 5, 6, 7, 8].map(function (col) {
-      return '=IF(TRIM($C' + r + ')="","",IFERROR(VLOOKUP(TRIM($B' + r + ')&"|"&TRIM($C' + r + '),' + D + '$F:$M,' + col + ',FALSE)' +
-        (col === 3 || col === 6 || col === 8 ? '' : '/100000') + ',"Updating"))';
+    out.push([2, 3, 4, 8, 5, 6, 7, 9, 10].map(function (col) {
+      return '=IF(TRIM($C' + r + ')="","",IFERROR(VLOOKUP(TRIM($B' + r + ')&"|"&TRIM($C' + r + '),' + D + '$F:$O,' + col + ',FALSE)' +
+        (col === 3 || col === 6 || col === 10 ? '' : '/100000') + ',"Updating"))';
     }));
   }
   return out;
@@ -251,57 +268,76 @@ function T20_formulas_(a, b) {
 
 function T20_heads_() {
   var D = "'" + T20_.DATA + "'!", F = '"dd-mmm-yy"';
-  var span = 'IF(' + D + '$S$1>' + D + '$S$2,"no days in this period",TEXT(' + D + '$S$1,' + F + ')&" to "&TEXT(' + D + '$S$2,' + F + '))';
-  var three = function (who) {
-    return [who + '\nAvg Business / month (Rs Lacs)', who + '\nActive Months', '="' + who + '"&CHAR(10)&"Business (Rs Lacs)"&CHAR(10)&' + span];
+  var span = function (x, y) {
+    return 'IF(' + D + x + '>' + D + y + ',"no days in this period",TEXT(' + D + x + ',' + F + ')&" to "&TEXT(' + D + y + ',' + F + '))';
   };
-  return three('Own zone').concat(three('All zones'), ['Names in dashboard (auto)']);
+  var total = function (who, what, x, y) { return '="' + who + '"&CHAR(10)&"' + what + ' (Rs Lacs)"&CHAR(10)&' + span(x, y); };
+  var four = function (who) {
+    return [who + '\nAvg Business / month (Rs Lacs)', who + '\nActive Months', total(who, 'Business', '$U$1', '$U$2'),
+      total(who, 'Month Business', '$U$6', '$U$7')];
+  };
+  return four('Own zone').concat(four('All zones'), ['Names in dashboard (auto)']);
 }
 
-/** Lays the tab out once. Sr, Zone and Customer Name stay as typed. Returns '' or why it was left alone. */
-function T20_layout_(ss, sh) {
+/**
+ * Lays the tab out once. Sr, Zone and Customer Name stay as typed. newest: month index the
+ * single month starts with. Returns '' or why it was left alone.
+ */
+function T20_layout_(ss, sh, newest) {
   var was = T20_painted_(sh);
-  if (was === 2) return '';
+  if (was === T20_.LAYOUT) return '';
   var C = DPA_.COLORS, last = sh.getLastRow(), H = T20_.HEAD, F = T20_.FIRST, at = T20_headRow_(sh);
   if (!at) return '"Customer Name" heading not found in column C';
-  if (was === 1) sh.insertColumnsAfter(6, 3);
+  if (was === 2) { sh.insertColumnsAfter(9, 1); sh.insertColumnsAfter(6, 1); }
+  else if (was === 1) sh.insertColumnsAfter(6, 5);
   else {
     if (last > at && sh.getRange(at + 1, 4, last - at, 3).getDisplayValues().some(function (r) { return r.join('').trim(); })) {
       return 'columns D:F already have values';
     }
-    if (sh.getLastColumn() > 6) sh.insertColumnsAfter(6, 4);
+    if (sh.getLastColumn() > 6) sh.insertColumnsAfter(6, 6);
     if (at < H) sh.insertRowsBefore(1, H - at);
   }
-  DPA_fit_(sh, F + 1, 10);
+  DPA_fit_(sh, F + 1, 12);
 
   var data = DPA_sheet_(ss, T20_.DATA), n = sh.getMaxRows() - F + 1;
   if (!data.isSheetHidden()) data.hideSheet();
-  DPA_fit_(data, 2, 20);
+  DPA_fit_(data, 7, 22);
   sh.getRange('C1:F1').setValues([['Filters (blank date = no limit)', 'Month', 'From date', 'To date']]).setFontColor(C.sub).setFontWeight('bold');
-  sh.getRange('C2').setFormula("='" + T20_.DATA + "'!$S$5").setFontColor(C.sub);
-  sh.getRange('D2').setNumberFormat('@').setValue(BT_.ALL).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInRange(data.getRange('O1:O'), true).setAllowInvalid(false).build());
-  sh.getRange('E2:F2').setNumberFormat('dd-mmm-yy').setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireDate().setAllowInvalid(false).setHelpText('Pick a date, or clear the cell for no limit.').build());
-  sh.getRange('E2:F2').setValues([[DPA_date_(T20_.FROM + '-01'), DPA_date_(WT_mdate_(WT_mi_(T20_.TO + '-01'), 31))]]);
-  sh.getRange('D1:F2').setHorizontalAlignment('center');
-  sh.getRange('D2:F2').setBackground(C.ctl).setFontWeight('bold').setFontColor(C.head)
-    .setBorder(true, true, true, true, true, false, C.head, SpreadsheetApp.BorderStyle.SOLID);
-  sh.getRange(H, 4, 1, 7).setValues([T20_heads_()]);
-  DPA_head_(sh.getRange(H, 1, 1, 10));
-  sh.getRange(H, 7, 1, 3).setBackground('#2E5597');
-  sh.getRange(F, 4, n, 7).setFormulas(T20_formulas_(F, sh.getMaxRows()));
-  [4, 7].forEach(function (c) {
-    sh.getRange(F, c, n, 1).setNumberFormat('#,##0.00;-#,##0.00;"-"').setHorizontalAlignment('right');
-    sh.getRange(F, c + 1, n, 1).setNumberFormat('0;-0;"-"').setHorizontalAlignment('center');
-    sh.getRange(F, c + 2, n, 1).setNumberFormat('#,##0.00;-#,##0.00;"-"').setHorizontalAlignment('right');
-    sh.setColumnWidth(c, 170); sh.setColumnWidth(c + 1, 100); sh.setColumnWidth(c + 2, 180);
+  sh.getRange('C2').setFormula("='" + T20_.DATA + "'!$U$5").setFontColor(C.sub);
+  sh.getRange('I1:K1').setValues([['Single month', 'From date', 'To date']]).setFontColor(C.good).setFontWeight('bold');
+  if (was !== 2) {   // a tab that is in use keeps its picked filters
+    sh.getRange('D2').setNumberFormat('@').setValue(BT_.ALL);
+    sh.getRange('E2:F2').setValues([[DPA_date_(T20_.FROM + '-01'), DPA_date_(WT_mdate_(WT_mi_(T20_.TO + '-01'), 31))]]);
+  }
+  sh.getRange('I2').setNumberFormat('@').setValue(WT_mlab_(newest));
+  ['D2', 'I2'].forEach(function (x) {
+    sh.getRange(x).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(data.getRange('Q1:Q'), true).setAllowInvalid(false).build());
   });
-  sh.getRange(F, 7, n, 3).setBackground(C.zoneRow);
-  sh.getRange(F, 10, n, 1).setFontColor(C.sub).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  sh.setColumnWidth(10, 520);
+  ['E2:F2', 'J2:K2'].forEach(function (x) {
+    sh.getRange(x).setNumberFormat('dd-mmm-yy').setDataValidation(SpreadsheetApp.newDataValidation()
+      .requireDate().setAllowInvalid(false).setHelpText('Pick a date, or clear the cell for no limit.').build());
+  });
+  sh.getRange('D1:K2').setHorizontalAlignment('center');
+  [['D2:F2', C.ctl, C.head], ['I2:K2', C.goodBg, C.good]].forEach(function (x) {
+    sh.getRange(x[0]).setBackground(x[1]).setFontWeight('bold').setFontColor(x[2])
+      .setBorder(true, true, true, true, true, false, x[2], SpreadsheetApp.BorderStyle.SOLID);
+  });
+  sh.getRange(H, 4, 1, 9).setValues([T20_heads_()]);
+  DPA_head_(sh.getRange(H, 1, 1, 12));
+  sh.getRange(H, 8, 1, 3).setBackground('#2E5597');
+  sh.getRange(F, 4, n, 9).setFormulas(T20_formulas_(F, sh.getMaxRows()));
+  [4, 8].forEach(function (c) {
+    sh.getRange(F, c, n, 4).setNumberFormat('#,##0.00;-#,##0.00;"-"').setHorizontalAlignment('right');
+    sh.getRange(F, c + 1, n, 1).setNumberFormat('0;-0;"-"').setHorizontalAlignment('center');
+    [170, 100, 180, 180].forEach(function (w, i) { sh.setColumnWidth(c + i, w); });
+    sh.getRange(H, c + 3).setBackground(C.good);
+    sh.getRange(F, c + 3, n, 1).setBackground(C.goodBg);
+  });
+  sh.getRange(F, 8, n, 3).setBackground(C.zoneRow);
+  sh.getRange(F, 12, n, 1).setFontColor(C.sub).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  sh.setColumnWidth(12, 520);
   if (!was) {
-    var names = sh.getRange(F, 10, n, 1), rule = function (start, color, back) {
+    var names = sh.getRange(F, 12, n, 1), rule = function (start, color, back) {
       return SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith(start).setFontColor(color).setBackground(back).setRanges([names]).build();
     };
     sh.setConditionalFormatRules(sh.getConditionalFormatRules().concat([rule('Not found', C.bad, C.badBg), rule('Please check', '#8A5A00', C.holiday)]));
@@ -312,19 +348,19 @@ function T20_layout_(ss, sh) {
 }
 
 /**
- * Hidden tab: A:D business per name and day (own zone, all zones), F:M the numbers the tab shows (Rs) and the names,
- * O:P months, R:S helpers of the formulas, from U on business per month inside the picked period (own zone, then all zones).
+ * Hidden tab: A:D business per name and day (own zone, all zones), F:O the numbers the tab shows (Rs) and the names,
+ * Q:R months, T:U helpers of the formulas, from W on business per month inside the picked period (own zone, then all zones).
  */
 function T20_writeData_(ss, m) {
-  var sh = DPA_sheet_(ss, T20_.DATA), T = "'" + T20_.TAB + "'!", M = m.months.slice().reverse(), k = M.length, U = 21;
+  var sh = DPA_sheet_(ss, T20_.DATA), T = "'" + T20_.TAB + "'!", M = m.months.slice().reverse(), k = M.length, U = 23;
   var rows = [['Zone | Name', 'Date', 'Own zone (Rs)', 'All zones (Rs)']].concat(m.data);
   var mo = [[BT_.ALL, '']].concat(m.months.map(function (i) { return [WT_mlab_(i), WT_mdate_(i, 1)]; }));
-  var start = 'IFERROR(VLOOKUP(' + T + '$D$2,$O$2:$P,2,FALSE),0)';
+  var start = function (cell) { return 'IFERROR(VLOOKUP(' + T + cell + ',$Q$2:$R,2,FALSE),0)'; };
   var L = function (c) { var s = ''; for (; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + (c - 1) % 26) + s; return s; };
   var from = {}, to = {};
   m.data.forEach(function (r, i) { if (!from[r[0]]) from[r[0]] = i + 2; to[r[0]] = i + 2; });
 
-  var nums = [['Own zone: average', 'Own zone: active months', 'Own zone: business', 'All zones: average', 'All zones: active months', 'All zones: business']];
+  var nums = [['Own zone: average', 'Own zone: active months', 'Own zone: business', 'All zones: average', 'All zones: active months', 'All zones: business', 'Own zone: month', 'All zones: month']];
   var grid = [M.concat(M).map(function (i) { return WT_mdate_(i, 1); })];
   m.status.forEach(function (s, i) {
     var r = i + 2, a = from[s[0]], b = to[s[0]], line = [], cells = [];
@@ -333,30 +369,37 @@ function T20_writeData_(ss, m) {
       line.push('=IFERROR(SUMIF(' + x + ',">0")/COUNTIF(' + x + ',">0"),0)', '=COUNTIF(' + x + ',">0")', '=SUM(' + x + ')');
       for (var j = 0; j < k; j++) {
         var h = L(U + side * k + j) + '$1', D = '$B$' + a + ':$B$' + b;
-        cells.push(!a ? 0 : '=ROUND(SUMIFS($' + v + '$' + a + ':$' + v + '$' + b + ',' + D + ',">="&MAX($S$1,' + h + '),' + D + ',"<="&MIN($S$2,EOMONTH(' + h + ',0))),2)');
+        cells.push(!a ? 0 : '=ROUND(SUMIFS($' + v + '$' + a + ':$' + v + '$' + b + ',' + D + ',">="&MAX($U$1,' + h + '),' + D + ',"<="&MIN($U$2,EOMONTH(' + h + ',0))),2)');
       }
+    });
+    ['C', 'D'].forEach(function (v) {
+      var D = '$B$' + a + ':$B$' + b;
+      line.push(!a ? 0 : '=ROUND(SUMIFS($' + v + '$' + a + ':$' + v + '$' + b + ',' + D + ',">="&$U$6,' + D + ',"<="&$U$7),2)');
     });
     nums.push(line);
     grid.push(cells);
   });
 
   sh.clear();
-  DPA_fit_(sh, Math.max(rows.length, nums.length, mo.length) + 1, U + 2 * k);
-  ['A:A', 'F:F', 'M:M', 'O:O'].forEach(function (x) { sh.getRange(x).setNumberFormat('@'); });
-  ['B:B', 'P:P'].forEach(function (x) { sh.getRange(x).setNumberFormat('dd-mm-yyyy'); });
+  DPA_fit_(sh, Math.max(rows.length, nums.length, mo.length, 7) + 1, U + 2 * k);
+  ['A:A', 'F:F', 'O:O', 'Q:Q'].forEach(function (x) { sh.getRange(x).setNumberFormat('@'); });
+  ['B:B', 'R:R'].forEach(function (x) { sh.getRange(x).setNumberFormat('dd-mm-yyyy'); });
   DPA_put_(sh, 1, 1, rows, [1]);
   DPA_put_(sh, 1, 6, [['Zone | Name']].concat(m.status.map(function (s) { return [s[0]]; })));
-  DPA_put_(sh, 1, 13, [['Names in dashboard']].concat(m.status.map(function (s) { return [s[1]]; })));
-  DPA_put_(sh, 1, 15, mo, [1]);
-  sh.getRange('R1:R5').setValues([['From'], ['To'], ['First day'], ['Last day'], ['Note']]);
-  sh.getRange('S3:S4').setValues([[DPA_date_(m.first)], [DPA_date_(m.last)]]);
-  sh.getRange('S1').setFormula('=MAX(N(' + T + '$E$2),' + start + ',$S$3)');
-  sh.getRange('S2').setFormula('=MIN(IF(N(' + T + '$F$2)>0,' + T + '$F$2,$S$4),IF(' + start + '>0,EOMONTH(' + start + ',0),$S$4),$S$4)');
-  sh.getRange('S1:S4').setNumberFormat('dd-mm-yyyy');
-  sh.getRange('S5').setValue('Data up to ' + WT_dmy_(m.last));
+  DPA_put_(sh, 1, 15, [['Names in dashboard']].concat(m.status.map(function (s) { return [s[1]]; })));
+  DPA_put_(sh, 1, 17, mo, [1]);
+  sh.getRange('T1:T7').setValues([['From'], ['To'], ['First day'], ['Last day'], ['Note'], ['Single month: from'], ['Single month: to']]);
+  sh.getRange('U3:U4').setValues([[DPA_date_(m.first)], [DPA_date_(m.last)]]);
+  [[1, '$D$2', '$E$2', '$F$2'], [6, '$I$2', '$J$2', '$K$2']].forEach(function (x) {
+    var mon = start(x[1]), till = T + x[3];
+    sh.getRange('U' + x[0]).setFormula('=MAX(N(' + T + x[2] + '),' + mon + ',$U$3)');
+    sh.getRange('U' + (x[0] + 1)).setFormula('=MIN(IF(N(' + till + ')>0,' + till + ',$U$4),IF(' + mon + '>0,EOMONTH(' + mon + ',0),$U$4),$U$4)');
+  });
+  ['U1:U4', 'U6:U7'].forEach(function (x) { sh.getRange(x).setNumberFormat('dd-mm-yyyy'); });
+  sh.getRange('U5').setValue('Data up to ' + WT_dmy_(m.last));
   sh.getRange(1, U, 1, 2 * k).setNumberFormat('dd-mm-yyyy');
   DPA_put_(sh, 1, U, [grid[0]], grid[0].map(function (x, i) { return i; }));
   if (grid.length > 1) sh.getRange(2, U, grid.length - 1, 2 * k).setValues(grid.slice(1));
-  sh.getRange(1, 7, nums.length, 6).setValues(nums);
+  sh.getRange(1, 7, nums.length, 8).setValues(nums);
   if (!sh.isSheetHidden()) sh.hideSheet();
 }
