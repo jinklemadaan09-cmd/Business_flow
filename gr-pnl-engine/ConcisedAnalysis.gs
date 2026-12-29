@@ -91,7 +91,8 @@ function CA_menu_(ui) {
     .addItem('Turn on hourly update', 'concisedAnalysisOn')
     .addItem('Turn off hourly update', 'concisedAnalysisOff')
     .addSeparator()
-    .addItem('Refresh Business Track + Top 20', 'businessTrackUpdate');
+    .addItem('Refresh Business Track + Top 20', 'businessTrackUpdate')
+    .addItem('Refresh Jan Plan', 'janPlanUpdate');
 }
 
 function concisedAnalysisOn() {
@@ -108,6 +109,7 @@ function concisedAnalysisOff() {
 /** Hourly: only rebuilds when the master data or the day changed. */
 function concisedAnalysisScheduled() {
   try { BT_check_(); } catch (e) { console.warn('Business Track: ' + e.message); }   // BusinessTrack.gs, same sheet
+  try { JP_check_(); } catch (e) { console.warn('Jan Plan: ' + e.message); }   // JanPlan.gs, its own sheet
   return CA_run_(false);
 }
 

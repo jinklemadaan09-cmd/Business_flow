@@ -154,3 +154,15 @@ Tab **Top 20 track** of the Sales Tracker: business next to the typed Zone + Cus
   "Not found" = nothing used. In the North East zone (`T20_.RECEIVER_ZONES`) a name that is no consignor there is looked up as
   consignee (destination zone).
 - If the archived half-year cannot be read, Business Track and Top 20 track keep their last numbers and say so in row 2.
+
+# Jan Plan (`JanPlan.gs`)
+Fills the tab **Jan Plan** of the Google Sheet **North Zone Plan**: one row per zone, circle, branch and consignor.
+- Tab **Rules** decides the list: FTL and LTL limits, from / to month of the average, first and second business month, names shown per cell.
+  Listed = FTL average passes the FTL limit or LTL average passes the LTL limit.
+- Average = total of the from - to months / number of those months. A month without business counts as 0.
+- Average and both business months are split in Total, FTL, PTL (Rs). Consignor names are as booked, not merged. GR TYPE CREDIT is shown as TBB.
+- Zone / Circle / Branch slicers in row 2; row 3 totals the rows shown.
+- Column S (target) and any column added to its right are typed and move with their consignor. Typed cells of a consignor that leaves the
+  list wait in the hidden tab `Jan Plan saved`.
+- Refresh: hourly when something changed, about a minute after an edit in Rules, and **Concised Analysis > Refresh Jan Plan**.
+  The engine's account needs Editor access to the sheet.
