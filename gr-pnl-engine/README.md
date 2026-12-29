@@ -136,10 +136,11 @@ Fills the Google Sheet **Cross Sell Summary** from the engine data (same rows an
   triggers. The engine's account needs Editor access to the sheet.
 
 # Business Track (`BusinessTrack.gs`)
-Tab **Business Track** of the Sales Tracker: type a consignor in column A, its revenue shows next to it.
+Tab **Business Track** of the Sales Tracker: type a consignor in column A, its revenue, GP and GP % show next to it.
 - Filters in row 2: Month, From date, To date (blank = no limit; month and dates work together).
-- Column B = Total Revenue of the picked period, column C = Complete Total Revenue (every month, archived half-years included), Rs Lacs.
-- Column D says which dashboard names were added up (Name Groups + same PAN), or suggests names when none is found.
+- Column B = Total Revenue, C = GP, D = GP %, all three of the picked period. Column E = Complete Total Revenue (every month,
+  archived half-years included). Rs Lacs. GP = TOTAL FREIGHT - NET COSTING (TOTAL EXPENSE when there is no NET COSTING), as the dashboard.
+- Column F says which dashboard names were added up (Name Groups + same PAN), or suggests names when none is found.
 - Refresh: about a minute after a name is typed, hourly when something changed, and **Concised Analysis > Refresh Business Track + Top 20**.
   The first hourly run lays the tab out and installs the edit trigger.
 
