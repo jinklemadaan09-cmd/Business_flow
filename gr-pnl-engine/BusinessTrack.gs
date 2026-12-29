@@ -90,7 +90,7 @@ function BT_run_(force) {
     var typed = BT_typed_(ss), dec = XS_decisions_(), key = BT_key_(state, typed, dec);
     if (!force && props.getProperty(BT_.PROP) === key) return 'Nothing changed.';
 
-    var extra = WT_extraHistory_(state);
+    var problems = [], extra = WT_extraHistory_(state, problems);
     var idx = BT_read_(function (each) {
       (state.masterParts || []).forEach(function (id) { each(state.headers, readJsonFile_(id).rows); });
       if (extra) extra(each);
@@ -98,9 +98,11 @@ function BT_run_(force) {
     if (!idx.last) return 'No dated rows in the master data.';
     var gone = BT_unread_(state.frozenHalves, idx);
     if (gone.length) {
-      var note = 'Last good numbers kept: older months (' + gone.join(', ') + ') could not be read. Tried again every hour';
+      var note = 'Last good numbers kept: older months (' + gone.join(', ') + ') could not be read. Tried again every hour' +
+        (problems.length ? '. Reason: ' + problems[0].slice(0, 200) : '');
       if (sh) DPA_sheet_(ss, BT_.DATA).getRange('L5').setValue(note);
       if (top && T20_painted_(top) === T20_.LAYOUT) DPA_sheet_(ss, T20_.DATA).getRange('U5').setValue(note);
+      props.deleteProperty(BT_.PROP);   // or the hourly check says "Nothing changed" and the note stays
       console.warn('Business Track: ' + note);
       return note + '.';
     }
