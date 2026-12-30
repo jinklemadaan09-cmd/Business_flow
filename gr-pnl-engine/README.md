@@ -168,3 +168,15 @@ Fills the tab **Jan Plan** of the Google Sheet **North Zone Plan**: one row per 
   list wait in the hidden tab `Jan Plan saved`.
 - Refresh: hourly when something changed, about 2 minutes after an edit in Rules, at once with **Update now**, and **Concised Analysis > Refresh Jan Plan**.
   The engine's account needs Editor access to the sheet.
+
+# Sugam Potential (`SugamPotential.gs`)
+Fills the Google Sheet **Zone wise SCOT**: one tab per zone with its top consignors, one row per circle, branch and consignor.
+- Sugam Potential Business = Nepal FTL + Nepal PTL + Bangladesh FTL + North East PTL + Bhutan FTL + Bhutan PTL (Yes / No per lane in the tab Rules).
+  Nepal, Bhutan and Bangladesh go by the destination country of the GR, or by the destination town when that is empty: GR PNL books
+  Bhutan and Bangladesh towns under East Zone. The Nepal zone alone does not make a GR Nepal (e.g. deliveries at Raxaul). North East goes by destination zone.
+- Tab **Rules** controls every zone tab: Top N (10, 20, 30, 50, 100, All or a typed number), rank by Avg Business or Sugam Potential Average,
+  months of the average, two business months, target month, FTL and PTL limits, names per cell, lanes, **Update now**. Row 2 shows the last update or what is wrong.
+- Average = business / number of months from - to; a month without business counts as 0. Names are as booked, not merged.
+- Contact Number = the latest one booked for that consignor at that branch (column Consignor CNo.).
+- Column W (target) and columns added to its right are typed and move with their consignor; those of a consignor that leaves the list wait in the hidden tab `Saved targets`.
+- The first run hides the tabs of the older version (GR Data, Clean, Names, Customers, Targets, Old Rules). Refresh works like Jan Plan.

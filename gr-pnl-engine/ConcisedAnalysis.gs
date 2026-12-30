@@ -92,7 +92,8 @@ function CA_menu_(ui) {
     .addItem('Turn off hourly update', 'concisedAnalysisOff')
     .addSeparator()
     .addItem('Refresh Business Track + Top 20', 'businessTrackUpdate')
-    .addItem('Refresh Jan Plan', 'janPlanUpdate');
+    .addItem('Refresh Jan Plan', 'janPlanUpdate')
+    .addItem('Refresh Sugam Potential', 'sugamPotentialUpdate');
 }
 
 function concisedAnalysisOn() {
@@ -110,6 +111,7 @@ function concisedAnalysisOff() {
 function concisedAnalysisScheduled() {
   try { BT_check_(); } catch (e) { console.warn('Business Track: ' + e.message); }   // BusinessTrack.gs, same sheet
   try { JP_check_(); } catch (e) { console.warn('Jan Plan: ' + e.message); }   // JanPlan.gs, its own sheet
+  try { SP_check_(); } catch (e) { console.warn('Sugam Potential: ' + e.message); }   // SugamPotential.gs, its own sheet
   return CA_run_(false);
 }
 
