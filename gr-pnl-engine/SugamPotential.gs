@@ -32,6 +32,7 @@ var SP_ = {
   OLD_RULES: 'Old Rules',
   LANES: [['Nepal FTL', 'Yes'], ['Nepal PTL', 'Yes'], ['Bangladesh FTL', 'Yes'], ['North East PTL', 'Yes'], ['Bhutan FTL', 'Yes'], ['Bhutan PTL', 'Yes']],
   LACS: '#,##0.00', ORDERS: '#,##0.0', SIGN: 'You type (Rs Lacs)',   // SIGN: heading that marks a finished layout
+  FAILED: 'NOT UPDATED: this tab can still show the earlier selection. The reason is in tab Rules.',
   SORTS: ['Avg Business', 'Sugam Potential Average'],
   TOPS: ['Top 10', 'Top 20', 'Top 30', 'Top 50', 'Top 100', 'All'],
   RULE1: 5,
@@ -94,6 +95,7 @@ function sugamPotentialEdit(e) {
   var tick = SP_ruleCell_(sh, 'now');
   if (tick.getValue() !== true && c1 === 2 && rg.getNumRows() === 1 && rg.getRow() === tick.getRow()) return;   // the tick was taken away
   SP_status_(sh, 'Updating all zone tabs, about 1 minute');
+  SP_notice_(sh.getParent(), 'Updating to the new rules, about 1 minute. Until then this tab shows the earlier selection.');
   removeTriggers_('sugamPotentialRefresh');
   // this run cannot see the engine sheet by itself (GRA_engineSs_): until its id is known a timed run does the work
   if (!PropertiesService.getScriptProperties().getProperty('GRA_ENGINE_SHEET_ID')) { SP_queue_(1); return; }
@@ -136,7 +138,20 @@ function SP_key_(state, raw) {
 }
 
 /** The status line exists only in the new Rules tab. */
-function SP_status_(sh, text) { if (sh && SP_isTable_(sh)) sh.getRange('A2').setValue(text); }
+function SP_status_(sh, text) {
+  if (!sh || !SP_isTable_(sh)) return;
+  sh.getRange('A2').setValue(text);
+  // the older ScotPush script reads this tab as its own old layout and leaves its error here
+  if (/^NOT UPDATED.* is not a month$/.test(sh.getRange('A3').getDisplayValue())) sh.getRange('A3').clearContent();
+}
+
+/** Row 2 of every zone tab while its numbers do not follow Rules yet. SP_heads_ puts the normal line back. */
+function SP_notice_(ss, text) {
+  ss.getSheets().forEach(function (sh) {
+    if (/ Zone$/.test(sh.getName()) && SP_painted_(sh)) sh.getRange('A2').setValue(text).setFontColor('#C00000');
+  });
+  SpreadsheetApp.flush();
+}
 
 function SP_run_(K, force) {
   var props = PropertiesService.getScriptProperties(), busy = Number(props.getProperty(K.busy) || 0);
@@ -152,7 +167,9 @@ function SP_run_(K, force) {
     ss = SpreadsheetApp.openById(K.id);
     SP_rulesUpgrade_(K, ss.getSheetByName(SP_.RULES));
     var raw = SP_rulesIn_(ss), key = SP_key_(state, raw), ruleSh = ss.getSheetByName(SP_.RULES);
-    if (!force && props.getProperty(K.prop) === key) { SP_status_(ruleSh, 'Up to date, checked ' + JP_stamp_()); return 'Nothing changed.'; }
+    // an announced or failed update is always finished, or its notice would stay on the zone tabs
+    var open = SP_isTable_(ruleSh) && /^(Updating|NOT UPDATED)/.test(ruleSh.getRange('A2').getDisplayValue());
+    if (!force && !open && props.getProperty(K.prop) === key) { SP_status_(ruleSh, 'Up to date, checked ' + JP_stamp_()); return 'Nothing changed.'; }
 
     var problems = [], extra = WT_extraHistory_(state, problems), idx = SP_new_(K);
     (state.masterParts || []).forEach(function (id) { SP_add_(idx, state.headers, readJsonFile_(id).rows); });
@@ -170,6 +187,7 @@ function SP_run_(K, force) {
     }
     if (why) {
       SP_status_(ruleSh, 'NOT UPDATED, last good numbers kept: ' + why);
+      SP_notice_(ss, SP_.FAILED);
       props.deleteProperty(K.prop);
       console.warn(K.name + ': ' + why);
       return why;
@@ -184,7 +202,7 @@ function SP_run_(K, force) {
     if (JSON.stringify(SP_rulesIn_(ss)) !== JSON.stringify(raw)) SP_queue_(60);   // rules edited meanwhile
     return 'Updated: ' + count.rows + ' ' + K.many + ' on ' + count.tabs + ' zone tabs, data up to ' + WT_dmy_(idx.last) + '.';
   } catch (e) {
-    try { SP_status_(ss.getSheetByName(SP_.RULES), 'NOT UPDATED: ' + e.message); } catch (x) { /* no access */ }
+    try { SP_status_(ss.getSheetByName(SP_.RULES), 'NOT UPDATED: ' + e.message); SP_notice_(ss, SP_.FAILED); } catch (x) { /* no access */ }
     throw e;
   } finally {
     try { var t = SP_ruleCell_(ss.getSheetByName(SP_.RULES), 'now'); if (t && t.getValue() === true) t.setValue(false); } catch (x) { /* no access */ }
