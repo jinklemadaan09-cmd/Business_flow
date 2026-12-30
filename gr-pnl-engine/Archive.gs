@@ -926,13 +926,20 @@ function GRA_clearContinue_() {
 
 /* ------------------------------------------------------------------ settings and tabs */
 
+/**
+ * The engine sheet. In an edit trigger of another sheet (Jan Plan, Sugam Potential) the active spreadsheet is THAT sheet, not the
+ * engine, so the active one counts only when it has the archive tab; its id is remembered for those runs.
+ */
 function GRA_engineSs_() {
-  var ss = null;
+  var ss = null, props = PropertiesService.getScriptProperties(), id = props.getProperty('GRA_ENGINE_SHEET_ID');
   try { ss = SpreadsheetApp.getActive(); } catch (e) {}
-  if (ss) return ss;
-  var id = PropertiesService.getScriptProperties().getProperty('GRA_ENGINE_SHEET_ID');
-  if (!id) throw new Error('Script is not bound to the engine sheet: set script property GRA_ENGINE_SHEET_ID');
-  return SpreadsheetApp.openById(id);
+  if (ss && ss.getSheetByName(GRA_TAB.files)) {
+    if (id !== ss.getId()) props.setProperty('GRA_ENGINE_SHEET_ID', ss.getId());
+    return ss;
+  }
+  if (id) return SpreadsheetApp.openById(id);
+  if (ss) return ss;   // the archive is not set up yet
+  throw new Error('Script is not bound to the engine sheet: set script property GRA_ENGINE_SHEET_ID');
 }
 
 function GRA_ensureTabs_(ss) {
