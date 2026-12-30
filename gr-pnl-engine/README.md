@@ -174,9 +174,12 @@ Fills the Google Sheet **Zone wise SCOT**: one tab per zone with its top consign
 - Sugam Potential Business = Nepal FTL + Nepal PTL + Bangladesh FTL + North East PTL + Bhutan FTL + Bhutan PTL (Yes / No per lane in the tab Rules).
   Nepal, Bhutan and Bangladesh go by the destination country of the GR, or by the destination town when that is empty: GR PNL books
   Bhutan and Bangladesh towns under East Zone. The Nepal zone alone does not make a GR Nepal (e.g. deliveries at Raxaul). North East goes by destination zone.
+- Row 2 of every zone tab has dropdowns: Top N (B2), sort (D2), from / to month (K2, L2), the two business months (V2, W2). A change goes into
+  Rules and refreshes all zone tabs in about a minute. Values are in Rs Lacs; the headings name the months they cover.
 - Tab **Rules** controls every zone tab: Top N (10, 20, 30, 50, 100, All or a typed number), rank by Avg Business or Sugam Potential Average,
   months of the average, two business months, target month, FTL and PTL limits, names per cell, lanes, **Update now**. Row 2 shows the last update or what is wrong.
 - Average = business / number of months from - to; a month without business counts as 0. Names are as booked, not merged.
+- Orders per month = number of GRs / the same months as the average, one decimal.
 - Contact Number = the latest one booked for that consignor at that branch (column Consignor CNo.).
-- Column W (target) and columns added to its right are typed and move with their consignor; those of a consignor that leaves the list wait in the hidden tab `Saved targets`.
+- Column X (target) and columns added to its right are typed and move with their consignor; those of a consignor that leaves the list wait in the hidden tab `Saved targets`.
 - The first run hides the tabs of the older version (GR Data, Clean, Names, Customers, Targets, Old Rules). Refresh works like Jan Plan.
