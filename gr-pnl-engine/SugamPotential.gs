@@ -1,0 +1,485 @@
+/**
+ * SUGAMPOTENTIAL.GS
+ * -----------------
+ * Fills the Google Sheet "Zone wise SCOT": one tab per zone with its top consignors and their Sugam Potential Business.
+ *
+ *   Sugam Potential Business = the lanes marked Yes in the tab Rules (Nepal FTL, Nepal PTL, Bangladesh FTL, North East PTL,
+ *   Bhutan FTL, Bhutan PTL). Nepal / Bhutan / Bangladesh = destination country of the GR; when it is empty, the destination
+ *   town (WT_DEST_COUNTRY_). GR PNL books Bhutan and Bangladesh towns under EAST ZONE, so the destination zone is no use there.
+ *   North East = destination zone.
+ *
+ *   Zone tabs: row 1 title, row 3 totals of the rows shown, rows 4-5 headings, then
+ *   A:J   Zone, Circle, Branch, Consignor, Consignee, Contact Number (latest one booked), FTL/PTL, FTL Lane, PTL Lane, Payment Mode
+ *   K:L   Total Business, Avg Business          M:R  the six lanes          S:T  Sugam Potential Business and Average
+ *   U:V   business of the two picked months     W on typed by people, moves with zone + circle + branch + consignor; typed
+ *         cells of a consignor that leaves the list wait in the hidden tab SP_.STORE
+ *
+ * Tab Rules is the only control. Average = business / number of months from - to, a month without business counts as 0.
+ * Consignor names are as booked, NO Name Groups / PAN merging. Rs = TOTAL FREIGHT, Head Office left out, SML = PTL.
+ *
+ * The first run replaces the older version of the sheet that worked on pasted GR rows: its helper tabs are hidden, not deleted.
+ * Refresh: like Jan Plan (hourly when something changed, after an edit in Rules, Update now, Concised Analysis menu).
+ * The engine's account needs Editor access to the sheet. Uses helpers of JanPlan.gs (JP_), WeeklyTrackers.gs (WT_), DailyPlanActual.gs (DPA_).
+ */
+
+var SP_ = {
+  SPREADSHEET_ID: '1v-lgeqqc1ITr-qmaCQ3oLdQqD21IndhtabquPt-TGZs',
+  NAME: 'Sugam Potential', RULES: 'Rules', STORE: 'Saved targets',
+  HEAD: 5, FIRST: 6, TYPED: 23, LAYOUT: 1,
+  PROP: 'SP_KEY', BUSY: 'SP_RUNNING', RUNNING: 'A refresh is already running.',
+  ZONES: ['North', 'South', 'East', 'West', 'Gujarat West', 'North East', 'Nepal'],   // tab "<name> Zone"; a new zone in the data gets its own tab
+  OLD_TABS: ['GR Data', 'Clean', 'Names', 'Customers', 'Targets'], OLD_RULES: 'Old Rules',
+  LANES: [['Nepal FTL', 'Yes'], ['Nepal PTL', 'Yes'], ['Bangladesh FTL', 'Yes'], ['North East PTL', 'Yes'], ['Bhutan FTL', 'Yes'], ['Bhutan PTL', 'Yes'],
+    ['Bangladesh PTL', 'No'], ['North East FTL', 'No']],
+  SHOWN: 6,   // the first six lanes have a column
+  SORTS: ['Avg Business', 'Sugam Potential Average'],
+  TOPS: ['Top 10', 'Top 20', 'Top 30', 'Top 50', 'Top 100', 'All'],
+  RULE1: 5,
+  // [key, name, start value, what it does]
+  RULE_ROWS: [
+    ['top', 'How many consignors', 'Top 20', 'Applies to every zone tab, each zone shows its own top consignors. Another number can be typed, e.g. Top 25.'],
+    ['sort', 'Rank and sort by', 'Avg Business', 'Highest first. Can be changed to Sugam Potential Average.'],
+    ['from', 'Average: from month', 'Jun-26', 'First month of Total and Avg Business and of the lanes.'],
+    ['to', 'Average: to month', 'Nov-26', 'Last month. Business is divided by all months from first to last; a month without business counts as 0.'],
+    ['m1', 'First business month', 'Nov-26', 'First monthly business column.'],
+    ['m2', 'Second business month', 'Dec-26', 'Second monthly business column.'],
+    ['tm', 'Target month', 'Jan-27', 'Month named in the header of the target column.'],
+    ['ftl', 'FTL limit (Rs per month)', 0, 'A consignor is listed when its average FTL business is this much or more. 0 = no limit.'],
+    ['ltl', 'PTL limit (Rs per month)', 0, 'Or when its average PTL business is this much or more. 0 = no limit.'],
+    ['names', 'Names shown per cell', 3, 'Consignees and lanes shown in a cell, biggest first. All names are in the note of the cell.'],
+    ['now', 'Update now', false, 'Tick to update at once. The tick goes away when it is done.']
+  ],
+  COLORS: { lane: '#1E6B39', month: '#741B46', pot: '#E8F4EA' }
+};
+
+
+/* ================================ run ================================ */
+
+/** Menu: refresh now. */
+function sugamPotentialUpdate() {
+  var msg = SP_run_(true);
+  try { SpreadsheetApp.getActiveSpreadsheet().toast(msg, SP_.NAME, 8); } catch (e) { /* no UI */ }
+  return msg;
+}
+
+/** One-off, queued by SP_check_ or after an edit in Rules. */
+function sugamPotentialRefresh() {
+  removeTriggers_('sugamPotentialRefresh');
+  return SP_run_(false);
+}
+
+/** Edit trigger of the sheet. */
+function sugamPotentialEdit(e) {
+  if (!e || !e.range || e.range.getSheet().getName() !== SP_.RULES || e.range.getLastRow() < SP_.RULE1) return;
+  var c1 = e.range.getColumn(), c2 = e.range.getLastColumn(), sh = e.range.getSheet();
+  if (!((c1 <= 2 && c2 >= 2) || (c1 <= 6 && c2 >= 6)) || !SP_isTable_(sh)) return;
+  var tick = SP_ruleCell_(sh, 'now'), now = tick.getValue() === true;
+  if (!now && c1 === 2 && e.range.getNumRows() === 1 && e.range.getRow() === tick.getRow()) return;   // the tick was taken away
+  SP_status_(sh, now ? 'Updating now, about 1 minute' : 'Rule changed. Updating in about 2 minutes, or tick Update now');
+  if (!now) { SP_queue_(20); return; }
+  removeTriggers_('sugamPotentialRefresh');
+  if (SP_run_(true) === SP_.RUNNING) SP_queue_(60);
+}
+
+/** Hourly: installs the edit trigger once and queues a refresh when something changed. */
+function SP_check_() {
+  var state = loadState_();
+  if (!hasMaster_(state)) return;
+  var ss = SpreadsheetApp.openById(SP_.SPREADSHEET_ID);
+  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'sugamPotentialEdit'; });
+  if (!has) ScriptApp.newTrigger('sugamPotentialEdit').forSpreadsheet(SP_.SPREADSHEET_ID).onEdit().create();
+  if (PropertiesService.getScriptProperties().getProperty(SP_.PROP) !== SP_key_(state, SP_rulesIn_(ss))) SP_queue_(120);   // after Jan Plan
+}
+
+function SP_queue_(seconds) {
+  removeTriggers_('sugamPotentialRefresh');
+  ScriptApp.newTrigger('sugamPotentialRefresh').timeBased().after(seconds * 1000).create();
+}
+
+function SP_key_(state, raw) {
+  return XS_hash_(JSON.stringify([state.buildId, state.version, Object.keys(state.frozenHalves || {}), raw, SP_.LAYOUT]));
+}
+
+/** The status line exists only in the new Rules tab. */
+function SP_status_(sh, text) { if (sh && SP_isTable_(sh)) sh.getRange('A2').setValue(text); }
+
+function SP_run_(force) {
+  var props = PropertiesService.getScriptProperties(), busy = Number(props.getProperty(SP_.BUSY) || 0);
+  if (busy && Date.now() - busy < 6 * 60 * 1000) {
+    if (!force) SP_queue_(60);
+    return SP_.RUNNING;
+  }
+  props.setProperty(SP_.BUSY, String(Date.now()));
+  var ss = null;
+  try {
+    var state = loadState_();
+    if (!hasMaster_(state)) return 'No master data yet.';
+    ss = SpreadsheetApp.openById(SP_.SPREADSHEET_ID);
+    var raw = SP_rulesIn_(ss), key = SP_key_(state, raw), ruleSh = ss.getSheetByName(SP_.RULES);
+    if (!force && props.getProperty(SP_.PROP) === key) { SP_status_(ruleSh, 'Up to date, checked ' + JP_stamp_()); return 'Nothing changed.'; }
+
+    var problems = [], extra = WT_extraHistory_(state, problems), idx = SP_new_();
+    (state.masterParts || []).forEach(function (id) { SP_add_(idx, state.headers, readJsonFile_(id).rows); });
+    if (extra) extra(function (h, rows) { SP_add_(idx, h, rows); });
+    if (!idx.last) return 'No dated rows in the master data.';
+
+    var last = WT_mi_(idx.last), rules = SP_rules_(raw, last), why = rules.error;
+    if (!why) {   // never overwrite with less when a month is missing or an archive file cannot be read
+      var frozen = state.frozenHalves || {}, miss = rules.need.filter(function (m) {
+        return m <= last && (!idx.have[m] || (problems.length && Object.keys(frozen).some(function (k) {
+          return m >= WT_mi_(frozen[k].start) && m <= WT_mi_(frozen[k].end);
+        })));
+      }).sort(function (a, b) { return a - b; });
+      if (miss.length) why = miss.map(WT_mlab_).join(', ') + ' could not be read. Tried again every hour' + (problems.length ? '. Reason: ' + problems[0].slice(0, 200) : '');
+    }
+    if (why) {
+      SP_status_(ruleSh, 'NOT UPDATED, last good numbers kept: ' + why);
+      props.deleteProperty(SP_.PROP);
+      console.warn(SP_.NAME + ': ' + why);
+      return why;
+    }
+    ruleSh = SP_rulesLayout_(ss);
+    SP_ruleLists_(ruleSh, idx);
+    var zones = SP_build_(idx, rules), count = SP_writeAll_(ss, zones, rules, idx.last);
+    SP_status_(ruleSh, 'Updated ' + JP_stamp_() + ' | GR PNL data up to ' + WT_dmy_(idx.last) + ' | ' + count.rows + ' consignors on ' + count.tabs + ' zone tabs' +
+      (count.left ? ' | ' + count.left + ' typed target(s) belong to consignors that are not in the list now; they come back with the consignor' : ''));
+    props.setProperty(SP_.PROP, key);
+    if (JSON.stringify(SP_rulesIn_(ss)) !== JSON.stringify(raw)) SP_queue_(60);   // rules edited meanwhile
+    return 'Updated: ' + count.rows + ' consignors on ' + count.tabs + ' zone tabs, data up to ' + WT_dmy_(idx.last) + '.';
+  } catch (e) {
+    try { SP_status_(ss.getSheetByName(SP_.RULES), 'NOT UPDATED: ' + e.message); } catch (x) { /* no access */ }
+    throw e;
+  } finally {
+    try { var t = SP_ruleCell_(ss.getSheetByName(SP_.RULES), 'now'); if (t && t.getValue() === true) t.setValue(false); } catch (x) { /* no access */ }
+    props.deleteProperty(SP_.BUSY);
+  }
+}
+
+
+/* ================================ numbers (pure, testable in Node) ================================ */
+
+function SP_new_() { return { last: '', have: {}, seen: {}, by: {}, dest: WT_destMap_() }; }
+
+function SP_contact_(v) {
+  var s = typeof v === 'number' && isFinite(v) ? String(Math.round(v)) : WT_txt_(v).replace(/\.0+$/, '');
+  return /^(0|-+|\.|na|n\.?\/?a\.?|null|nil|none|unspecified|not available)$/i.test(s) ? '' : s;
+}
+
+/** Destination group of a GR: Nepal, Bhutan, Bangladesh, North East or ''. */
+function SP_place_(country, town, zone, dest) {
+  var c = country || dest[town] || '';
+  if (c === 'NEPAL') return 'Nepal';
+  if (c === 'BHUTAN') return 'Bhutan';
+  if (c === 'BANGLADESH') return 'Bangladesh';
+  return WT_zone_(zone) === 'North East' ? 'North East' : '';
+}
+
+/** idx.by[key] = { id, tel, telDay, m: { month index: [[FTL / PTL, lane name, consignee, destination, gr type, Rs]] } }. */
+function SP_add_(idx, h, rows) {
+  var ix = {
+    gr: WT_colIn_(h, ['GR NO', 'GRNO']), d: WT_colIn_(h, ['GR DT', 'GR DATE']), z: WT_colIn_(h, ['BOOKING ZONE', 'ORIGIN ZONE']),
+    ci: WT_colIn_(h, ['BOOKING CIRCLE', 'ORIGIN CIRCLE']), b: WT_colIn_(h, ['BOOKING BRANCH', 'ORIGIN BRANCH']),
+    p: WT_colIn_(h, ['CONSIGNOR', 'CNGR']), c: WT_colIn_(h, ['CONSIGNEE', 'CNGE']), to: WT_colIn_(h, ['DESTINATION', 'DEST BRANCH']),
+    dz: WT_colIn_(h, ['DESTINATION ZONE', 'DEST ZONE']), dc: WT_colIn_(h, ['DESTINATION COUNTRY', 'DEST COUNTRY', 'DESTCOUNTRY']),
+    lt: WT_colIn_(h, ['LOAD TYPE', 'LOADTYPE']), pay: WT_colIn_(h, ['GR TYPE', 'GRTYPE']), tf: WT_colIn_(h, ['TOTAL FREIGHT']),
+    tel: WT_colIn_(h, ['CONSIGNOR CNO', 'CNGRTELNO', 'CONSIGNOR TEL NO', 'CONSIGNOR CONTACT NO', 'CONSIGNOR MOBILE NO'])
+  };
+  if (ix.d < 0 || ix.p < 0 || ix.tf < 0 || ix.z < 0) return;
+  var ho = WT_hoCols_(h);
+  rows.forEach(function (r) {
+    var d = r[ix.d];
+    if (typeof d !== 'string' || d.length < 10 || WT_hoRow_(r, ho)) return;
+    var gr = ix.gr >= 0 ? WT_txt_(r[ix.gr]).replace(/\.0$/, '') : '';
+    if (gr) { if (idx.seen[gr]) return; idx.seen[gr] = 1; }   // a half-year both in the master and in the archive
+    var day = d.slice(0, 10), m = WT_mi_(d), p = WT_up_(r, ix.p);
+    if (day > idx.last) idx.last = day;
+    idx.have[m] = 1;
+    if (!p) return;
+    var id = [WT_up_(r, ix.z), WT_up_(r, ix.ci), WT_up_(r, ix.b), p], k = JP_id_(id);
+    var o = idx.by[k] || (idx.by[k] = { id: id, tel: '', telDay: '', m: {} });
+    var tel = ix.tel >= 0 ? SP_contact_(r[ix.tel]) : '';
+    if (tel && day >= o.telDay) { o.tel = tel; o.telDay = day; }
+    var t = WT_lt_(ix.lt >= 0 ? r[ix.lt] : '') === 'FTL' ? 'FTL' : 'PTL', to = WT_up_(r, ix.to);
+    var place = SP_place_(WT_up_(r, ix.dc), to, WT_up_(r, ix.dz), idx.dest);
+    (o.m[m] || (o.m[m] = [])).push([t, place ? place + ' ' + t : '', WT_up_(r, ix.c), to, WT_up_(r, ix.pay), WT_n_(r[ix.tf])]);
+  });
+}
+
+/** raw: SP_rulesIn_(). last: month index of the newest data. */
+function SP_rules_(raw, last) {
+  var num = function (v) { var s = String(v).replace(/[,\s]/g, ''); return s && isFinite(s) ? Number(s) : NaN; };
+  var top = /^all$/i.test(raw.top) ? Infinity : num(String(raw.top).replace(/^top/i, ''));
+  var R = { top: top, sort: SP_.SORTS.indexOf(raw.sort), ftl: num(raw.ftl), ltl: num(raw.ltl), names: Math.max(1, Math.floor(num(raw.names)) || 3), lanes: {} };
+  SP_.LANES.forEach(function (x) { if (/^yes$/i.test(raw.lanes[x[0]])) R.lanes[x[0]] = 1; });
+  R.to = JP_month_(raw.to, last);
+  R.from = JP_month_(raw.from, R.to);
+  R.m = [JP_month_(raw.m1, last), JP_month_(raw.m2, last)];
+  R.tm = JP_month_(raw.tm, last + 12);
+  if (!(R.top >= 1)) R.error = '"How many consignors" is not clear, choose for example Top 20';
+  else if (R.sort < 0) R.error = '"Rank and sort by" is not clear';
+  else if (isNaN(R.ftl) || isNaN(R.ltl)) R.error = 'the FTL or PTL limit is not a number';
+  else if (R.to < 0 || R.from < 0 || R.from > R.to) R.error = 'the from / to months of the average are not clear';
+  else if (R.m[0] < 0 || R.m[1] < 0 || R.tm < 0) R.error = 'a business month or the target month is not clear';
+  if (R.error) return R;
+  R.need = R.m.slice();
+  for (var m = R.from; m <= R.to; m++) if (R.need.indexOf(m) < 0) R.need.push(m);
+  return R;
+}
+
+/** { zone name: [{ key, row: values of A:V, notes: [consignee, FTL lane, PTL lane] }] }, ranked and cut to the top N. */
+function SP_build_(idx, R) {
+  var n = R.to - R.from + 1, zones = {}, round = function (v) { return Math.round(v * 100) / 100; };
+  Object.keys(idx.by).forEach(function (key) {
+    var o = idx.by[key], z = WT_zone_(o.id[0]);
+    if (z === 'UNSPECIFIED') return;
+    var sum = { FTL: 0, PTL: 0 }, lane = {}, mon = [0, 0], type = {}, any = false;
+    R.need.forEach(function (m) {
+      (o.m[m] || []).forEach(function (g) {
+        any = true;
+        for (var i = 0; i < 2; i++) if (m === R.m[i]) mon[i] += g[5];
+        if (m < R.from || m > R.to) return;
+        sum[g[0]] += g[5]; type[g[0]] = 1;
+        if (g[1]) lane[g[1]] = (lane[g[1]] || 0) + g[5];
+      });
+    });
+    if (!any) return;
+    var total = sum.FTL + sum.PTL, pot = 0;
+    if ((R.ftl > 0 || R.ltl > 0) && !(type.FTL && sum.FTL / n >= R.ftl) && !(type.PTL && sum.PTL / n >= R.ltl)) return;
+    Object.keys(R.lanes).forEach(function (l) { pot += lane[l] || 0; });
+    (zones[z] || (zones[z] = [])).push({ key: key, o: o, total: total, pot: pot, lane: lane, mon: mon });
+  });
+  Object.keys(zones).forEach(function (z) {
+    var by = R.sort === 1 ? 'pot' : 'total', other = R.sort === 1 ? 'total' : 'pot';
+    zones[z] = zones[z].sort(function (a, b) { return b[by] - a[by] || b[other] - a[other] || (a.key < b.key ? -1 : 1); })
+      .slice(0, R.top === Infinity ? undefined : R.top).map(function (x) {
+        var t = SP_texts_(x.o, R);
+        return { key: x.key, notes: t.notes, row: x.o.id.concat([t.cells[0], x.o.tel, t.type, t.cells[1], t.cells[2], t.pay, round(x.total), round(x.total / n)],
+          SP_.LANES.slice(0, SP_.SHOWN).map(function (l) { return round(x.lane[l[0]] || 0); }), [round(x.pot), round(x.pot / n), round(x.mon[0]), round(x.mon[1])]) };
+      });
+  });
+  return zones;
+}
+
+/** Consignees, lanes, load types and payment modes of one consignor over the months of the sheet, biggest first. */
+function SP_texts_(o, R) {
+  var cons = {}, lane = { FTL: {}, PTL: {} }, pay = {}, type = {};
+  var add = function (x, k, v) { if (k) x[k] = (x[k] || 0) + v; };
+  R.need.forEach(function (m) {
+    (o.m[m] || []).forEach(function (g) { type[g[0]] = 1; add(cons, g[2], g[5]); add(lane[g[0]], g[3], g[5]); add(pay, g[4], g[5]); });
+  });
+  var big = function (x) { return Object.keys(x).sort(function (a, b) { return x[b] - x[a] || (a < b ? -1 : 1); }); };
+  var lanes = function (t) { return big(lane[t]).map(function (d) { return o.id[2] + ' - ' + d; }); };
+  var lists = [big(cons), lanes('FTL'), lanes('PTL')], paid = big(pay);
+  if (paid.some(function (x) { return pay[x] > 0; })) paid = paid.filter(function (x) { return pay[x] > 0; });
+  return {
+    cells: lists.map(function (l) { return l.slice(0, R.names).join('\n') + (l.length > R.names ? '\n+' + (l.length - R.names) + ' more' : ''); }),
+    notes: lists.map(function (l) { return l.length > R.names ? l.join('\n') : ''; }),
+    type: Object.keys(type).sort().join(' + '), pay: paid.map(function (x) { return JP_.PAY[x] || x; }).join(' + ')
+  };
+}
+
+
+/* ================================ tab Rules ================================ */
+
+function SP_isTable_(sh) {
+  if (!sh || sh.getMaxColumns() < 6) return false;
+  var v = sh.getRange(SP_.RULE1 - 1, 1, 1, 6).getDisplayValues()[0];
+  return v[0] === 'Rule' && v[1] === 'Choose here' && v[4] === 'Lane';
+}
+
+/** The value cell of a rule, null when it is not there. */
+function SP_ruleCell_(sh, key) {
+  if (!SP_isTable_(sh)) return null;
+  for (var i = 0; i < SP_.RULE_ROWS.length; i++) if (SP_.RULE_ROWS[i][0] === key) return sh.getRange(SP_.RULE1 + i, 2);
+  return null;
+}
+
+/** The rules as chosen; the start values while the sheet is not laid out yet. */
+function SP_rulesIn_(ss) {
+  var sh = ss.getSheetByName(SP_.RULES), raw = { lanes: {} }, table = SP_isTable_(sh), tz = ss.getSpreadsheetTimeZone();
+  var v = table ? sh.getRange(SP_.RULE1, 1, SP_.RULE_ROWS.length, 6).getValues() : [];
+  SP_.RULE_ROWS.forEach(function (x, i) {
+    if (x[0] === 'now') return;
+    var c = table ? v[i][1] : x[2];
+    raw[x[0]] = c instanceof Date ? Utilities.formatDate(c, tz, 'yyyy-MM-dd') : WT_txt_(c);
+  });
+  SP_.LANES.forEach(function (x, i) { raw.lanes[x[0]] = table ? WT_txt_(v[i][5]) : x[1]; });
+  return raw;
+}
+
+/** Makes the tab Rules once. The tabs of the older version (pasted GR rows) are hidden, nothing of them is deleted. */
+function SP_rulesLayout_(ss) {
+  var old = ss.getSheetByName(SP_.RULES), C = DPA_.COLORS, n = SP_.RULE_ROWS.length, k = SP_.LANES.length, r1 = SP_.RULE1;
+  if (SP_isTable_(old)) return old;
+  if (old) old.setName(ss.getSheetByName(SP_.OLD_RULES) ? SP_.OLD_RULES + ' ' + Date.now() : SP_.OLD_RULES);
+  var sh = ss.insertSheet(SP_.RULES, 0);
+  sh.setHiddenGridlines(true);
+  sh.getRange('A1').setValue('Rules: control all zone tabs here, change only the coloured cells').setFontSize(14).setFontWeight('bold').setFontColor(C.head);
+  sh.getRange('A2').setFontColor(C.sub);
+  sh.getRange(r1, 2, 7, 1).setNumberFormat('@');   // text, or Sheets turns Nov-26 into a date
+  sh.getRange(r1, 1, n, 3).setValues(SP_.RULE_ROWS.map(function (x) { return [x[1], x[2], x[3]]; }));
+  sh.getRange(r1, 5, k, 2).setValues(SP_.LANES);
+  DPA_grid_(sh.getRange(r1, 1, n, 3)).setVerticalAlignment('middle');
+  DPA_grid_(sh.getRange(r1, 5, k, 2)).setVerticalAlignment('middle');
+  sh.getRange(r1, 1, n, 1).setFontWeight('bold');
+  sh.getRange(r1, 5, k, 1).setFontWeight('bold');
+  sh.getRange(r1, 3, n, 1).setFontColor(C.sub).setWrap(true);
+  sh.getRange(r1, 2, n, 1).setBackground(C.input).setFontWeight('bold').setHorizontalAlignment('center');
+  sh.getRange(r1, 6, k, 1).setBackground(C.input).setFontWeight('bold').setHorizontalAlignment('center');
+  sh.getRange(r1, 2, 2, 1).setBackground('#FFE08A');
+  sh.getRange(r1 + 7, 2, 2, 1).setNumberFormat('##,##0');
+  sh.getRange(r1 + n - 1, 2).insertCheckboxes();
+  [230, 190, 520, 30, 170, 200].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  // the headings last: they are the sign that the table is complete
+  DPA_head_(sh.getRange(r1 - 1, 1, 1, 3)).setValues([['Rule', 'Choose here', 'What it does']]);
+  DPA_head_(sh.getRange(r1 - 1, 5, 1, 2)).setValues([['Lane', 'Count in Sugam Potential']]);
+  return sh;
+}
+
+function SP_ruleLists_(sh, idx) {
+  var months = Object.keys(idx.have).map(Number).sort(function (a, b) { return b - a; }), next = [3, 2, 1].map(function (i) { return months[0] + i; });
+  var rule = function (list, free) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(!!free).build(); };
+  var put = function (key, list, free) { SP_ruleCell_(sh, key).setDataValidation(rule(list, free)); };
+  put('top', SP_.TOPS, true);
+  put('sort', SP_.SORTS);
+  ['from', 'to', 'm1', 'm2'].forEach(function (k) { put(k, months.slice(0, 24).map(WT_mlab_)); });
+  put('tm', next.concat(months.slice(0, 12)).map(WT_mlab_));
+  sh.getRange(SP_.RULE1, 6, SP_.LANES.length, 1).setDataValidation(rule(['Yes', 'No']));
+}
+
+
+/* ================================ zone tabs ================================ */
+
+function SP_painted_(sh) {
+  if (sh.getMaxColumns() < SP_.TYPED || sh.getMaxRows() < SP_.HEAD) return false;
+  return sh.getRange(SP_.HEAD - 1, SP_.TYPED).getDisplayValue() === 'You type' && sh.getRange(SP_.HEAD, 19).getDisplayValue() === 'Sugam Potential Business';
+}
+
+/** Lays a zone tab out once. A tab of the older version holds only formulas, so it is cleared first. */
+function SP_layout_(sh) {
+  if (SP_painted_(sh)) return;
+  var C = DPA_.COLORS, T = SP_.TYPED, F = SP_.FIRST, all;
+  if (sh.getFilter()) sh.getFilter().remove();
+  DPA_fit_(sh, F + 1, T);
+  all = sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns());
+  all.breakApart();
+  all.clearDataValidations();
+  sh.clearConditionalFormatRules();
+  sh.clear();
+  sh.clearNotes();
+  sh.setHiddenGridlines(true);
+  sh.getRange('A1').setFontSize(14).setFontWeight('bold').setFontColor(C.head);
+  sh.getRange('E1').setFontColor(C.sub);
+  sh.getRange('A3').setFormula('="Total of the rows shown ("&SUBTOTAL(103,D' + F + ':D)&" consignors)"');
+  sh.getRange(3, 11, 1, 13).setFormulas(['KLMNOPQRSTUVW'.split('').map(function (c) { return '=SUBTOTAL(109,' + c + F + ':' + c + ')'; })]).setNumberFormat(JP_FMT_).setHorizontalAlignment('right');
+  sh.getRange(3, 1, 1, T).setBackground(C.total).setFontWeight('bold');
+  DPA_head_(sh.getRange(SP_.HEAD - 1, 1, 2, T));
+  sh.getRange(SP_.HEAD - 1, 13, 2, 8).setBackground(SP_.COLORS.lane);
+  sh.getRange(SP_.HEAD - 1, 21, 2, 2).setBackground(SP_.COLORS.month);
+  ['A4:J4', 'K4:L4', 'M4:R4', 'S4:T4', 'U4:V4'].forEach(function (a) { sh.getRange(a).merge(); });
+  [130, 140, 150, 240, 250, 115, 85, 210, 210, 110, 105, 105, 100, 100, 100, 100, 100, 100, 120, 120, 105, 105, 130].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  sh.setFrozenRows(SP_.HEAD);
+}
+
+/** Headings that follow the rules. "You type" (the sign of a finished layout) comes with them. */
+function SP_heads_(sh, name, R, last) {
+  var span = WT_mlab_(R.from) + ' to ' + WT_mlab_(R.to), lanes = SP_.LANES.slice(0, SP_.SHOWN).map(function (x) { return x[0]; });
+  var more = Object.keys(R.lanes).filter(function (l) { return lanes.indexOf(l) < 0; });
+  sh.getRange('A1').setValue('Sugam Potential Business: ' + name.toUpperCase());
+  sh.getRange('E1').setValue((R.top === Infinity ? 'All consignors' : 'Top ' + R.top) + ' by ' + SP_.SORTS[R.sort] + ', highest first | GR PNL data up to ' + WT_dmy_(last) + ' | Rs, Head Office left out');
+  sh.getRange('A4').setValue('Customer details');
+  sh.getRange('K4').setValue('All business, ' + span);
+  sh.getRange('M4').setValue('Sugam lanes, ' + span + (more.length ? ' (also counted: ' + more.join(', ') + ')' : ''));
+  sh.getRange('S4').setValue('Sugam Potential, ' + span);
+  sh.getRange('U4').setValue('Monthly business');
+  sh.getRange(SP_.HEAD, 1, 1, SP_.TYPED).setNumberFormat('@').setValues([['Zone', 'Circle', 'Branch', 'Consignor', 'Consignee', 'Contact Number', 'FTL/PTL', 'FTL Lane', 'PTL Lane', 'Payment Mode',
+    'Total Business', 'Avg Business'].concat(lanes.map(function (l) { return l + (R.lanes[l] ? '' : ' (not counted)'); }),
+    ['Sugam Potential Business', 'Sugam Potential Average', 'Business ' + WT_mlab_(R.m[0]), 'Business ' + WT_mlab_(R.m[1]), WT_mlab_(R.tm).slice(0, 3) + ' Business Target'])]);
+  sh.getRange('W4').setValue('You type');
+}
+
+function SP_storeRead_(ss) {
+  var sh = ss.getSheetByName(SP_.STORE), out = {};
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) { if (r[0]) out[r[0]] = JSON.parse(r[1]); });
+  return out;
+}
+function SP_storeWrite_(ss, map) {
+  var sh = ss.getSheetByName(SP_.STORE) || ss.insertSheet(SP_.STORE, ss.getSheets().length);
+  var rows = [['Key (typed cells of consignors not in the list now)', 'Cells']].concat(Object.keys(map).sort().map(function (k) { return [k, JSON.stringify(map[k])]; }));
+  DPA_fit_(sh, rows.length, 2);
+  sh.getRange('A:B').setNumberFormat('@');
+  sh.getRange(1, 1, rows.length, 2).setValues(rows);
+  if (sh.getLastRow() > rows.length) sh.getRange(rows.length + 1, 1, sh.getLastRow() - rows.length, 2).clearContent();
+  if (!sh.isSheetHidden()) sh.hideSheet();
+}
+
+/** Writes every zone tab. Returns { tabs, rows, left: typed rows whose consignor is not in a list }. */
+function SP_writeAll_(ss, zones, R, last) {
+  var names = SP_.ZONES.concat(Object.keys(zones).filter(function (z) { return SP_.ZONES.indexOf(z) < 0; }).sort());
+  var typed = SP_storeRead_(ss), had = JSON.stringify(typed), out = { tabs: names.length, rows: 0, left: 0 };
+  names.forEach(function (z, i) {
+    var name = z + ' Zone', sh = ss.getSheetByName(name) || ss.insertSheet(name, i + 1);
+    SP_layout_(sh);
+    var list = zones[z] || [], before = JP_typedRows_(sh, SP_.FIRST, SP_.TYPED, typed);
+    if (JSON.stringify(typed) !== had) { SP_storeWrite_(ss, typed); had = JSON.stringify(typed); }   // a run that stops half way must not lose a target
+    SP_heads_(sh, name, R, last);
+    SP_write_(sh, list, typed, before);
+    out.rows += list.length;
+  });
+  var shown = {};
+  Object.keys(zones).forEach(function (z) { zones[z].forEach(function (x) { shown[x.key] = 1; }); });
+  Object.keys(typed).forEach(function (k) { if (shown[k]) delete typed[k]; });
+  if (JSON.stringify(typed) !== had) SP_storeWrite_(ss, typed);
+  out.left = Object.keys(typed).length;
+  SP_.OLD_TABS.concat(SP_.OLD_RULES).forEach(function (n) { var sh = ss.getSheetByName(n); if (sh && !sh.isSheetHidden()) sh.hideSheet(); });
+  return out;
+}
+
+/** The rows and their typed cells go in with one call, so a target can never end up next to another consignor. */
+function SP_write_(sh, list, typed, before) {
+  var F = SP_.FIRST, T = SP_.TYPED, n = list.length, w = before.width, old = Math.max(before.keys.length, 0), C = DPA_.COLORS, formulas = [];
+  list.forEach(function (x) { if (typed[x.key]) w = Math.max(w, typed[x.key].length); });
+  DPA_fit_(sh, F + Math.max(n, 1), T + w - 1);
+  if (n) {
+    var vals = list.map(function (x, i) {
+      var c = typed[x.key] || [], row = x.row.slice();
+      for (var j = 0; j < w; j++) {
+        var y = c[j] === undefined ? '' : c[j];
+        if (y && y.f) { formulas.push([i, j, y.f]); y = ''; } else if (y && y.d) y = new Date(y.d);
+        row.push(y);
+      }
+      return row;
+    });
+    sh.getRange(F, 1, n, 10).setNumberFormat('@');   // names and phone numbers stay text
+    sh.getRange(F, 1, n, T + w - 1).setValues(vals);
+    formulas.forEach(function (x) { sh.getRange(F + x[0], T + x[1]).setFormulaR1C1(x[2]); });
+    sh.getRange(F, 5, n, 1).setNotes(list.map(function (x) { return [x.notes[0]]; }));
+    sh.getRange(F, 8, n, 2).setNotes(list.map(function (x) { return x.notes.slice(1); }));
+  } else sh.getRange(F, 1, 1, T + w - 1).clearContent().clearNote();
+  var keep = F + Math.max(n, 1) - 1;
+  if (old > Math.max(n, 1)) sh.getRange(keep + 1, 1, old - Math.max(n, 1), T + w - 1).clearContent().clearNote();
+  if (sh.getMaxRows() > keep + 1) sh.deleteRows(keep + 2, sh.getMaxRows() - keep - 1);   // one empty row stays under the list
+  if (sh.getMaxRows() > keep) sh.getRange(keep + 1, 1, 1, sh.getMaxColumns()).setBackground(null).setBorder(false, false, false, false, false, false);
+  var rows = Math.max(n, 1);
+  DPA_grid_(sh.getRange(F, 1, rows, T)).setVerticalAlignment('top').setBackground(null);
+  sh.getRange(F, 1, rows, 10).setWrap(true);
+  sh.getRange(F, 4, rows, 1).setFontWeight('bold');
+  sh.getRange(F, 11, rows, 13).setNumberFormat(JP_FMT_).setHorizontalAlignment('right');
+  sh.getRange(F, 19, rows, 2).setBackground(SP_.COLORS.pot).setFontWeight('bold');
+  sh.getRange(F, T, rows, 1).setBackground(C.input);
+  SP_filter_(sh, rows);
+}
+
+/** Filter arrows on the headings; what a reader has picked stays. */
+function SP_filter_(sh, rows) {
+  try {
+    var f = sh.getFilter(), keep = [];
+    if (f) {
+      for (var c = 1; c <= SP_.TYPED; c++) { var x = f.getColumnFilterCriteria(c); if (x) keep.push([c, x.copy().build()]); }
+      if (!keep.length && f.getRange().getNumRows() === rows + 1) return;
+      f.remove();   // made again, so the hidden rows follow the new list
+    }
+    f = sh.getRange(SP_.HEAD, 1, rows + 1, SP_.TYPED).createFilter();
+    keep.forEach(function (k) { f.setColumnFilterCriteria(k[0], k[1]); });
+  } catch (e) { console.warn(SP_.NAME + ' filter: ' + e.message); }
+}
