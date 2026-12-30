@@ -10,8 +10,8 @@
  *
  *   Zone tabs: row 1 title, row 3 totals of the rows shown, rows 4-5 headings, then
  *   A:J   Zone, Circle, Branch, Consignor, Consignee, Contact Number (latest one booked), FTL/PTL, FTL Lane, PTL Lane, Payment Mode
- *   K:L   Total Business, Avg Business          M:R  the six lanes          S:T  Sugam Potential Business and Average
- *   U:V   business of the two picked months     W on typed by people, moves with zone + circle + branch + consignor; typed
+ *   K:M   Total Business, Avg Business, Orders per month (GRs / months)     N:S  the six lanes     T:U  Sugam Potential Business and Average
+ *   V:W   business of the two picked months     X on typed by people, moves with zone + circle + branch + consignor; typed
  *         cells of a consignor that leaves the list wait in the hidden tab SP_.STORE
  *
  * Tab Rules is the only control. Average = business / number of months from - to, a month without business counts as 0.
@@ -25,12 +25,13 @@
 var SP_ = {
   SPREADSHEET_ID: '1v-lgeqqc1ITr-qmaCQ3oLdQqD21IndhtabquPt-TGZs',
   NAME: 'Sugam Potential', RULES: 'Rules', STORE: 'Saved targets',
-  HEAD: 5, FIRST: 6, TYPED: 23, LAYOUT: 1,
+  HEAD: 5, FIRST: 6, TYPED: 24, LAYOUT: 2,
   PROP: 'SP_KEY', BUSY: 'SP_RUNNING', RUNNING: 'A refresh is already running.',
   ZONES: ['North', 'South', 'East', 'West', 'Gujarat West', 'North East', 'Nepal'],   // tab "<name> Zone"; a new zone in the data gets its own tab
   OLD_TABS: ['GR Data', 'Clean', 'Names', 'Customers', 'Targets'], OLD_RULES: 'Old Rules',
   LANES: [['Nepal FTL', 'Yes'], ['Nepal PTL', 'Yes'], ['Bangladesh FTL', 'Yes'], ['North East PTL', 'Yes'], ['Bhutan FTL', 'Yes'], ['Bhutan PTL', 'Yes'],
     ['Bangladesh PTL', 'No'], ['North East FTL', 'No']],
+  ORDERS: '##,##0.0',
   SHOWN: 6,   // the first six lanes have a column
   SORTS: ['Avg Business', 'Sugam Potential Average'],
   TOPS: ['Top 10', 'Top 20', 'Top 30', 'Top 50', 'Top 100', 'All'],
@@ -226,19 +227,19 @@ function SP_rules_(raw, last) {
   return R;
 }
 
-/** { zone name: [{ key, row: values of A:V, notes: [consignee, FTL lane, PTL lane] }] }, ranked and cut to the top N. */
+/** { zone name: [{ key, row: values of A:W, notes: [consignee, FTL lane, PTL lane] }] }, ranked and cut to the top N. */
 function SP_build_(idx, R) {
   var n = R.to - R.from + 1, zones = {}, round = function (v) { return Math.round(v * 100) / 100; };
   Object.keys(idx.by).forEach(function (key) {
     var o = idx.by[key], z = WT_zone_(o.id[0]);
     if (z === 'UNSPECIFIED') return;
-    var sum = { FTL: 0, PTL: 0 }, lane = {}, mon = [0, 0], type = {}, any = false;
+    var sum = { FTL: 0, PTL: 0 }, lane = {}, mon = [0, 0], orders = 0, type = {}, any = false;
     R.need.forEach(function (m) {
       (o.m[m] || []).forEach(function (g) {
         any = true;
         for (var i = 0; i < 2; i++) if (m === R.m[i]) mon[i] += g[5];
         if (m < R.from || m > R.to) return;
-        sum[g[0]] += g[5]; type[g[0]] = 1;
+        sum[g[0]] += g[5]; type[g[0]] = 1; orders++;
         if (g[1]) lane[g[1]] = (lane[g[1]] || 0) + g[5];
       });
     });
@@ -246,14 +247,14 @@ function SP_build_(idx, R) {
     var total = sum.FTL + sum.PTL, pot = 0;
     if ((R.ftl > 0 || R.ltl > 0) && !(type.FTL && sum.FTL / n >= R.ftl) && !(type.PTL && sum.PTL / n >= R.ltl)) return;
     Object.keys(R.lanes).forEach(function (l) { pot += lane[l] || 0; });
-    (zones[z] || (zones[z] = [])).push({ key: key, o: o, total: total, pot: pot, lane: lane, mon: mon });
+    (zones[z] || (zones[z] = [])).push({ key: key, o: o, total: total, pot: pot, lane: lane, mon: mon, orders: orders });
   });
   Object.keys(zones).forEach(function (z) {
     var by = R.sort === 1 ? 'pot' : 'total', other = R.sort === 1 ? 'total' : 'pot';
     zones[z] = zones[z].sort(function (a, b) { return b[by] - a[by] || b[other] - a[other] || (a.key < b.key ? -1 : 1); })
       .slice(0, R.top === Infinity ? undefined : R.top).map(function (x) {
         var t = SP_texts_(x.o, R);
-        return { key: x.key, notes: t.notes, row: x.o.id.concat([t.cells[0], x.o.tel, t.type, t.cells[1], t.cells[2], t.pay, round(x.total), round(x.total / n)],
+        return { key: x.key, notes: t.notes, row: x.o.id.concat([t.cells[0], x.o.tel, t.type, t.cells[1], t.cells[2], t.pay, round(x.total), round(x.total / n), Math.round(x.orders / n * 10) / 10],
           SP_.LANES.slice(0, SP_.SHOWN).map(function (l) { return round(x.lane[l[0]] || 0); }), [round(x.pot), round(x.pot / n), round(x.mon[0]), round(x.mon[1])]) };
       });
   });
@@ -352,11 +353,22 @@ function SP_ruleLists_(sh, idx) {
 
 function SP_painted_(sh) {
   if (sh.getMaxColumns() < SP_.TYPED || sh.getMaxRows() < SP_.HEAD) return false;
-  return sh.getRange(SP_.HEAD - 1, SP_.TYPED).getDisplayValue() === 'You type' && sh.getRange(SP_.HEAD, 19).getDisplayValue() === 'Sugam Potential Business';
+  return sh.getRange(SP_.HEAD - 1, SP_.TYPED).getDisplayValue() === 'You type' && sh.getRange(SP_.HEAD, 20).getDisplayValue() === 'Sugam Potential Business';
+}
+
+/** Tabs laid out before "Orders per month" came: a new column M, the typed columns move along with it. */
+function SP_addOrders_(sh) {
+  if (sh.getMaxColumns() < SP_.TYPED - 1 || sh.getMaxRows() < SP_.HEAD) return;
+  if (sh.getRange(SP_.HEAD - 1, 23).getDisplayValue() !== 'You type' || sh.getRange(SP_.HEAD, 19).getDisplayValue() !== 'Sugam Potential Business') return;
+  sh.insertColumnAfter(12);
+  sh.setColumnWidth(13, 90);
+  sh.getRange('K4:M4').breakApart().merge();
+  sh.getRange(3, 13).setFormula('=SUBTOTAL(109,M' + SP_.FIRST + ':M)').setNumberFormat(SP_.ORDERS);
 }
 
 /** Lays a zone tab out once. A tab of the older version holds only formulas, so it is cleared first. */
 function SP_layout_(sh) {
+  SP_addOrders_(sh);
   if (SP_painted_(sh)) return;
   var C = DPA_.COLORS, T = SP_.TYPED, F = SP_.FIRST, all;
   if (sh.getFilter()) sh.getFilter().remove();
@@ -371,13 +383,14 @@ function SP_layout_(sh) {
   sh.getRange('A1').setFontSize(14).setFontWeight('bold').setFontColor(C.head);
   sh.getRange('E1').setFontColor(C.sub);
   sh.getRange('A3').setFormula('="Total of the rows shown ("&SUBTOTAL(103,D' + F + ':D)&" consignors)"');
-  sh.getRange(3, 11, 1, 13).setFormulas(['KLMNOPQRSTUVW'.split('').map(function (c) { return '=SUBTOTAL(109,' + c + F + ':' + c + ')'; })]).setNumberFormat(JP_FMT_).setHorizontalAlignment('right');
+  sh.getRange(3, 11, 1, 14).setFormulas(['KLMNOPQRSTUVWX'.split('').map(function (c) { return '=SUBTOTAL(109,' + c + F + ':' + c + ')'; })]).setNumberFormat(JP_FMT_).setHorizontalAlignment('right');
+  sh.getRange(3, 13).setNumberFormat(SP_.ORDERS);
   sh.getRange(3, 1, 1, T).setBackground(C.total).setFontWeight('bold');
   DPA_head_(sh.getRange(SP_.HEAD - 1, 1, 2, T));
-  sh.getRange(SP_.HEAD - 1, 13, 2, 8).setBackground(SP_.COLORS.lane);
-  sh.getRange(SP_.HEAD - 1, 21, 2, 2).setBackground(SP_.COLORS.month);
-  ['A4:J4', 'K4:L4', 'M4:R4', 'S4:T4', 'U4:V4'].forEach(function (a) { sh.getRange(a).merge(); });
-  [130, 140, 150, 240, 250, 115, 85, 210, 210, 110, 105, 105, 100, 100, 100, 100, 100, 100, 120, 120, 105, 105, 130].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  sh.getRange(SP_.HEAD - 1, 14, 2, 8).setBackground(SP_.COLORS.lane);
+  sh.getRange(SP_.HEAD - 1, 22, 2, 2).setBackground(SP_.COLORS.month);
+  ['A4:J4', 'K4:M4', 'N4:S4', 'T4:U4', 'V4:W4'].forEach(function (a) { sh.getRange(a).merge(); });
+  [130, 140, 150, 240, 250, 115, 85, 210, 210, 110, 105, 105, 90, 100, 100, 100, 100, 100, 100, 120, 120, 105, 105, 130].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
   sh.setFrozenRows(SP_.HEAD);
 }
 
@@ -389,13 +402,13 @@ function SP_heads_(sh, name, R, last) {
   sh.getRange('E1').setValue((R.top === Infinity ? 'All consignors' : 'Top ' + R.top) + ' by ' + SP_.SORTS[R.sort] + ', highest first | GR PNL data up to ' + WT_dmy_(last) + ' | Rs, Head Office left out');
   sh.getRange('A4').setValue('Customer details');
   sh.getRange('K4').setValue('All business, ' + span);
-  sh.getRange('M4').setValue('Sugam lanes, ' + span + (more.length ? ' (also counted: ' + more.join(', ') + ')' : ''));
-  sh.getRange('S4').setValue('Sugam Potential, ' + span);
-  sh.getRange('U4').setValue('Monthly business');
+  sh.getRange('N4').setValue('Sugam lanes, ' + span + (more.length ? ' (also counted: ' + more.join(', ') + ')' : ''));
+  sh.getRange('T4').setValue('Sugam Potential, ' + span);
+  sh.getRange('V4').setValue('Monthly business');
   sh.getRange(SP_.HEAD, 1, 1, SP_.TYPED).setNumberFormat('@').setValues([['Zone', 'Circle', 'Branch', 'Consignor', 'Consignee', 'Contact Number', 'FTL/PTL', 'FTL Lane', 'PTL Lane', 'Payment Mode',
-    'Total Business', 'Avg Business'].concat(lanes.map(function (l) { return l + (R.lanes[l] ? '' : ' (not counted)'); }),
+    'Total Business', 'Avg Business', 'Orders per month'].concat(lanes.map(function (l) { return l + (R.lanes[l] ? '' : ' (not counted)'); }),
     ['Sugam Potential Business', 'Sugam Potential Average', 'Business ' + WT_mlab_(R.m[0]), 'Business ' + WT_mlab_(R.m[1]), WT_mlab_(R.tm).slice(0, 3) + ' Business Target'])]);
-  sh.getRange('W4').setValue('You type');
+  sh.getRange('X4').setValue('You type');
 }
 
 function SP_storeRead_(ss) {
@@ -464,8 +477,9 @@ function SP_write_(sh, list, typed, before) {
   DPA_grid_(sh.getRange(F, 1, rows, T)).setVerticalAlignment('top').setBackground(null);
   sh.getRange(F, 1, rows, 10).setWrap(true);
   sh.getRange(F, 4, rows, 1).setFontWeight('bold');
-  sh.getRange(F, 11, rows, 13).setNumberFormat(JP_FMT_).setHorizontalAlignment('right');
-  sh.getRange(F, 19, rows, 2).setBackground(SP_.COLORS.pot).setFontWeight('bold');
+  sh.getRange(F, 11, rows, 14).setNumberFormat(JP_FMT_).setHorizontalAlignment('right');
+  sh.getRange(F, 13, rows, 1).setNumberFormat(SP_.ORDERS);
+  sh.getRange(F, 20, rows, 2).setBackground(SP_.COLORS.pot).setFontWeight('bold');
   sh.getRange(F, T, rows, 1).setBackground(C.input);
   SP_filter_(sh, rows);
 }

@@ -177,6 +177,7 @@ Fills the Google Sheet **Zone wise SCOT**: one tab per zone with its top consign
 - Tab **Rules** controls every zone tab: Top N (10, 20, 30, 50, 100, All or a typed number), rank by Avg Business or Sugam Potential Average,
   months of the average, two business months, target month, FTL and PTL limits, names per cell, lanes, **Update now**. Row 2 shows the last update or what is wrong.
 - Average = business / number of months from - to; a month without business counts as 0. Names are as booked, not merged.
+- Orders per month = number of GRs / the same months as the average, one decimal.
 - Contact Number = the latest one booked for that consignor at that branch (column Consignor CNo.).
-- Column W (target) and columns added to its right are typed and move with their consignor; those of a consignor that leaves the list wait in the hidden tab `Saved targets`.
+- Column X (target) and columns added to its right are typed and move with their consignor; those of a consignor that leaves the list wait in the hidden tab `Saved targets`.
 - The first run hides the tabs of the older version (GR Data, Clean, Names, Customers, Targets, Old Rules). Refresh works like Jan Plan.
