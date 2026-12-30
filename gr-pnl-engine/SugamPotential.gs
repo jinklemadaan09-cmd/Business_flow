@@ -129,15 +129,20 @@ function SP_zoneEdit_(K, sh, c1, c2) {
 function SP_check_() {
   var state = loadState_(), props = PropertiesService.getScriptProperties(), due = false;
   if (!hasMaster_(state)) return;
-  var on = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'sugamPotentialEdit'; }).map(function (t) { return t.getTriggerSourceId(); });
   Object.keys(SP_KINDS_).forEach(function (k) {
     var K = SP_KINDS_[k];
     try {   // a sheet that cannot be opened must not stop the other one
       if (props.getProperty(K.prop) !== SP_key_(state, SP_rulesIn_(SpreadsheetApp.openById(K.id)))) due = true;
-      if (on.indexOf(K.id) < 0) ScriptApp.newTrigger('sugamPotentialEdit').forSpreadsheet(K.id).onEdit().create();
+      SP_listen_(K);
     } catch (e) { console.warn(K.name + ': ' + e.message); }
   });
   if (due) SP_queue_(120);   // after Jan Plan
+}
+
+/** The edit trigger makes the dropdowns work. Installed once per sheet, also by a run from the menu. */
+function SP_listen_(K) {
+  var on = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'sugamPotentialEdit' && t.getTriggerSourceId() === K.id; });
+  if (!on) ScriptApp.newTrigger('sugamPotentialEdit').forSpreadsheet(K.id).onEdit().create();
 }
 
 function SP_queue_(seconds) {
@@ -193,6 +198,7 @@ function SP_run_(K, force) {
     SP_status_(ruleSh, 'Updated ' + JP_stamp_() + ' | GR PNL data up to ' + WT_dmy_(idx.last) + ' | ' + count.rows + ' ' + K.many + ' on ' + count.tabs + ' zone tabs' +
       (count.left ? ' | ' + count.left + ' typed target(s) belong to ' + K.many + ' that are not in the list now; they come back with the ' + K.one : ''));
     props.setProperty(K.prop, key);
+    try { SP_listen_(K); } catch (e) { console.warn(K.name + ' edit trigger: ' + e.message); }
     if (JSON.stringify(SP_rulesIn_(ss)) !== JSON.stringify(raw)) SP_queue_(60);   // rules edited meanwhile
     return 'Updated: ' + count.rows + ' ' + K.many + ' on ' + count.tabs + ' zone tabs, data up to ' + WT_dmy_(idx.last) + '.';
   } catch (e) {
