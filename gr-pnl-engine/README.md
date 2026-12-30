@@ -183,3 +183,5 @@ Fills the Google Sheet **Zone wise SCOT**: one tab per zone with its top consign
 - Contact Number = the latest one booked for that consignor at that branch (column Consignor CNo.).
 - Column X (target) and columns added to its right are typed and move with their consignor; those of a consignor that leaves the list wait in the hidden tab `Saved targets`.
 - The first run hides the tabs of the older version (GR Data, Clean, Names, Customers, Targets, Old Rules). Refresh works like Jan Plan.
+- **Consignee Based - Zone Wise SCOT** is the same sheet by consignee (`SP_KINDS_.consignee`): one row per booking zone, circle, branch and consignee name as booked,
+  with the latest consignee number and the consignors that send to it. Its Rules tab and dropdowns are its own. A number like 9999999999 is left blank.
