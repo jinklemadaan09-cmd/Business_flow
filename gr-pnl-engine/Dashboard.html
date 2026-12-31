@@ -13158,7 +13158,7 @@ body.bv-on #fgGlobalMonth,body.bv-on #fgBaseMonth,body.bv-on #fgCompMonth,body.b
 .bv-ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .bv-ctl label{display:flex;gap:6px;align-items:center;background:#fff;border:1px solid #c7d0db;border-radius:7px;padding:5px 10px;font-size:12.5px;color:#4b5868}
 .bv-ctl select,.bv-ctl input{border:0;background:transparent;font:inherit;font-weight:700;color:#0b2545;outline:none}
-.bv-ctl input{width:44px}.bv-ctl label:focus-within{border-color:#1a6fc4;box-shadow:0 0 0 2px #eaf3fc}
+.bv-ctl input{width:44px}.bv-ctl .bv-rg.on{border-color:#1a6fc4;background:#eaf3fc}.bv-rg span{color:#6b7a8c;border-left:1px solid #c7d0db;padding-left:7px}.bv-ctl label:focus-within{border-color:#1a6fc4;box-shadow:0 0 0 2px #eaf3fc}
 .bv-note{background:#fdf3e0;border:1px solid #f0dcb0;color:#6d4a08;border-radius:8px;padding:9px 14px;margin-bottom:12px;font-size:13px}
 .bv-note button{margin-left:10px;border:1px solid #a9700a;background:#fff;color:#a9700a;font-weight:700;border-radius:6px;padding:3px 10px;cursor:pointer}
 .bv-say{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
@@ -13464,10 +13464,11 @@ function festDays(m,n){ for(const [name,a,b] of FEST){ const s=[]; let lo=0,hi=0
     if(s.length) return {name,days:new Set(s),lab:`${name} (${lo}-${hi} ${ms(m)})`}; } return null; }
 function period(){ const keys=[]; for(let m=D.lo;m<=D.hi;m++) if(hasM(m)) keys.push(m);
   const run=D.maxDay[D.hi-D.lo]<dim(D.hi), c=S.comp!=null&&hasM(S.comp)?S.comp:run&&hasM(D.hi-1)?D.hi-1:D.hi, H=[]; for(let i=BACK;i>0;i--) H.push(c-i);
-  const one=S.base!=null&&hasM(S.base)&&S.base!==c?S.base:null, BM=one!=null?[one]:H.filter(hasM);
+  const one=S.base!=null&&hasM(S.base)&&S.base!==c?S.base:null, rs=one==null&&S.rng?S.rng.slice().sort((a,b)=>a-b):null, rm=rs?keys.filter(m=>m>=rs[0]&&m<=rs[1]&&m!==c):[], rg=rm.length?rm:null, BM=one!=null?[one]:rg||H.filter(hasM),
+    yr=rg&&Math.floor(rg[0]/12)!==Math.floor(rg[rg.length-1]/12), my=m=>ms(m)+(yr?' '+String(Math.floor(m/12)).slice(2):''), rn=rg?rg.length===1?ml(rg[0]):`Avg ${my(rg[0])} to ${my(rg[rg.length-1])}`:'';
   const mx=D.maxDay[c-D.lo], part=c===D.hi&&mx<dim(c), auto=part?Math.max(1,mx-1):31;     /* the last loaded day is usually still being booked */
   const n=S.day?Math.min(S.day,31):auto, md=D.maxDisc[c-D.lo], dn=!md||md>=Math.min(n,dim(c))||!part?n:Math.max(1,md-1);
-  const done=keys.filter(m=>m<c||(m===c&&!part)); return {keys,c,b:one,BM,k:BM.length,bn:one!=null?ml(one):'Usual Avg',lc:one!=null?ml(one):'usual',n,dn,part,run,H,done,full:n>=dim(c)&&BM.every(m=>n>=dim(m)),fest:festDays(c,n)}; }
+  const done=keys.filter(m=>m<c||(m===c&&!part)); return {keys,c,b:one,BM,k:BM.length,rg,bn:one!=null?ml(one):rg?rn:'Usual Avg',lc:one!=null?ml(one):rg?(rg.length>1?rn.replace('Avg ','')+' average':rn):'usual',n,dn,part,run,H,done,full:n>=dim(c)&&BM.every(m=>n>=dim(m)),fest:festDays(c,n)}; }
 /* average of the base months; ratios are made later from these sums */
 function avgOf(BM,n,dn){ const key='avg'+[BM.join(),n,dn,S.limit,zeroIn()].join('|'); let o=F.memo.get(key); if(o) return o; const q=BM.map(m=>agg(m,n,dn)), k=q.length||1, s=f=>q.reduce((a,x)=>a+f(x),0)/k, arr=(f,N)=>Array.from({length:N},(_,i)=>s(x=>f(x)[i]));
   o={k:q.length,j:q.length>0&&q.every(x=>x.j)}; ['total','gp','lossN','loss','noc','cngr','cnge','cust','gr'].forEach(f=>{ o[f]=s(x=>x[f]); }); o.seg=arr(x=>x.seg,9); o.segGp=arr(x=>x.segGp,9);
@@ -13520,14 +13521,14 @@ function render(){
   X.costOpen=X.c===D.hi||(X.run&&X.c===D.hi-1); X.gpOpen=X.part||div(A.noc,A.total)>=.05;   /* costs still being posted: nothing about GP is called good or bad */
    Z=zoneData(); X.ex=null; X.grp=A.j&&X.k?moves(X.c):null; const gu=X.grp?X.BM.map(moves):[]; X.grpU=gu.length&&gu.every(Boolean)?Object.fromEntries(Object.keys(X.grp).map(k=>[k,[sumv(gu,g=>g[k].length)/gu.length,sumv(gu,g=>sumv(g[k],e=>e.d))/gu.length]])):null;
   const opt=(sel)=>X.keys.slice().reverse().map(m=>`<option value="${m}"${m===sel?' selected':''}>${ml(m)}</option>`).join('');
-  const nb=X.H.filter(hasM), avgTxt=!nb.length?'no month before is loaded':nb.length===1?ml(nb[0])+' only':nb.length===nb[nb.length-1]-nb[0]+1?`average of ${ml(nb[0])} to ${ml(nb[nb.length-1])}`:`average of ${nb.map(ms).join(', ')}`;
-  let h=`<div class="bv-ctl"><label>Month <select data-bvs="comp">${opt(X.c)}</select></label><label>Compare with <select data-bvs="base"><option value="">Usual Avg (${avgTxt})</option>${X.keys.filter(m=>m!==X.c).reverse().map(m=>`<option value="${m}"${m===X.b?' selected':''}>${ml(m)}</option>`).join('')}</select></label>
+  const ropt=q=>X.keys.filter(m=>m!==X.c).map(m=>`<option value="${m}"${m===q?' selected':''}>${ml(m)}</option>`).join('');
+  let h=`<div class="bv-ctl"><label>Month <select data-bvs="comp">${opt(X.c)}</select></label><label>Compare with <select data-bvs="base"><option value="">Usual Avg (last 6 months)</option><option value="r"${X.rg?' selected':''}>Average of a period</option>${X.keys.filter(m=>m!==X.c).reverse().map(m=>`<option value="${m}"${m===X.b?' selected':''}>${ml(m)}</option>`).join('')}</select></label>${X.b==null&&X.k?`<label class="bv-rg${X.rg?' on':''}" title="Average of all months from the first to the last one chosen. ${ml(X.c)} itself is never part of it.">From <select data-bvs="from">${ropt(X.BM[0])}</select> To <select data-bvs="to">${ropt(X.BM[X.k-1])}</select><span>${X.k} month${X.k>1?'s':''}</span></label>`:''}
    <label title="Same days in every month. ${X.part?'The latest loaded day is left out because it is still being booked.':''}">Days 1 to <input type="number" min="1" max="31" value="${Math.min(X.n,dim(X.c))}" data-bvs="day"></label>
    <span class="bv-s">₹ Lacs</span></div>
    <nav class="bv-nav" aria-label="Steps">${STEPS.map((s,i)=>`<button type="button" data-bv="go" data-v="${i+1}"><span>${i+1}</span>${s[0]}</button>`).join('<i>▸</i>')}</nav>`;
   const Y=(window.GRYear&&GRYear.S)||{}, fz=Y.frozenMiss||[], load=fz.length||Y.arcErr?`<button type="button" data-bv="load">Load again</button>`:'', miss=!A.j||!B.j;
   if(Y.arcBusy) h+='<div class="bv-note"><b>Loading older months…</b> The page fills in by itself.</div>';
-  else if(miss||fz.length) h+=`<div class="bv-note">${!X.k?`No month before ${ml(X.c)} is loaded, so there is nothing to compare with.`:X.b==null&&X.k<BACK?`<b>Usual Avg uses only ${X.k===1?`1 month (${ml(X.BM[0])})`:X.k+' months'}, not 6.</b> Older months are not loaded, so account types and lost accounts show "–".`:'Older months are not all loaded, so account types and lost accounts may show "–".'}${Y.arcMsg?' '+esc(Y.arcMsg)+'.':Y.arcErr?' <b>'+esc(arcWhy(Y.arcErr))+'</b>':''}${window.GR_API_URL?'':' The dashboard website has the older months.'}${load}</div>`;
+  else if(miss||fz.length) h+=`<div class="bv-note">${!X.k?`No month before ${ml(X.c)} is loaded, so there is nothing to compare with.`:X.b==null&&!X.rg&&X.k<BACK?`<b>Usual Avg uses only ${X.k===1?`1 month (${ml(X.BM[0])})`:X.k+' months'}, not 6.</b> Older months are not loaded, so account types and lost accounts show "–".`:'Older months are not all loaded, so account types and lost accounts may show "–".'}${Y.arcMsg?' '+esc(Y.arcMsg)+'.':Y.arcErr?' <b>'+esc(arcWhy(Y.arcErr))+'</b>':''}${window.GR_API_URL?'':' The dashboard website has the older months.'}${load}</div>`;
   if(!D.maxDisc[X.c-D.lo]) h+=`<div class="bv-note">No discount in the data for <b>${ml(X.c)}</b>, so it shows "–".</div>`;
   const cr=F.by.get(X.c)||[], cu=cr.filter(i=>blank(D.rows[i].destcountry)).length; if(cr.length&&cu/cr.length>=.05) h+=`<div class="bv-note"><b>${P(cu/cr.length*100)} of ${ml(X.c)} GRs have no Destination Country in the data (DSR).</b> The country is taken from the destination name for them.</div>`;
   const nc=div(A.noc,A.total)*100; if(X.part||nc>=5) h+=`<div class="bv-note"><b>${ml(X.c)} GP is not final.</b> ${nc>=1?`${P(nc)} of its freight has no cost posted yet, so GP looks higher than it will be.`:'Its costs are still being posted.'}</div>`;
@@ -13683,7 +13684,7 @@ function split(q){ if(q[0]<=0||q[2]<=0) return [q[3]-q[1],0]; const f=(q[2]-q[0]
 /* monthly average of an account: 6 months, or only its months with business (Metric Definitions) */
 const zeroIn=()=>(App.settings||{}).bvAvgZero!==false;
 function actOf(p,m){ let k=0; for(let i=1;i<=BACK;i++){ const f=D.full[m-i-D.lo]; if(f&&f[p]>0) k++; } return k||BACK; }
-function cause(q){ if(q[0]<=0) return X.k>1?'nothing in the 6 months before':'no booking in '+ms(X.b); if(q[2]<=0) return 'no booking in '+ms(X.c); const [f,g]=split(q);
+function cause(q){ if(q[0]<=0) return X.k>1?(X.rg?'nothing in '+X.bn.replace('Avg ',''):'nothing in the 6 months before'):'no booking in '+ms(X.BM[0]); if(q[2]<=0) return 'no booking in '+ms(X.c); const [f,g]=split(q);
   return Math.abs(f)>=Math.abs(g)?`${q[2]>q[0]?'more':'less'} freight${q[1]<0?', in loss':''}`:`GP% ${nf(q[1]/q[0]*100,1)} → ${nf(q[3]/q[2]*100,1)}`; }
 
 /* ---------------- details window ---------------- */
@@ -13755,7 +13756,7 @@ page.addEventListener('mouseleave',hideTip); addEventListener('scroll',hideTip,t
 const setTop=v=>{ v=Math.round(v); if(v>=1) S.topN=Math.min(500,v); try{ localStorage.setItem('grpnl_bv_top',S.topN); }catch(x){} if(T&&modal&&modal.classList.contains('open')) top(T.l,T.k,T.s,S.topN); render(); };
 document.addEventListener('change',e=>{ const d=e.target.dataset; if(d&&d.bvn) setTop(parseFloat(e.target.value)); });
 page.addEventListener('change',e=>{ const k=e.target.dataset&&e.target.dataset.bvs; if(!k) return; if(k==='zsort'){ S.zsort=e.target.value; render(); return; } const v=parseFloat(e.target.value);
-  if(k==='day') S.day=v>=1&&v<=31?Math.round(v):null; else { S[k]=isNaN(v)?null:v; if(k==='limit') try{ localStorage.setItem('grpnl_bv_limit',v); }catch(x){} else S.day=null; if(k==='comp'&&S.base===v) S.base=null; } render(); });
+  if(k==='from'||k==='to'){ S.rng=k==='from'?[v,Math.max(v,X.BM[X.k-1])]:[Math.min(v,X.BM[0]),v]; S.base=null; S.day=null; } else if(k==='base'){ S.rng=e.target.value==='r'?[X.BM[0],X.BM[X.k-1]]:null; S.base=isNaN(v)?null:v; S.day=null; } else if(k==='day') S.day=v>=1&&v<=31?Math.round(v):null; else { S[k]=isNaN(v)?null:v; if(k==='limit') try{ localStorage.setItem('grpnl_bv_limit',v); }catch(x){} else S.day=null; if(k==='comp'&&S.base===v) S.base=null; } render(); });
 window.BizView={ render, state:S, _:()=>({D,F,X}) };
 })();
 </script>
