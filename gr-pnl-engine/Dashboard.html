@@ -13321,6 +13321,8 @@ function askOld(){
 const arcWhy=e=>/R2_NOT_BOUND/.test(e)?'This website is not connected to the archive of older months. In Cloudflare: Workers & Pages > sugam-grpnl > Settings > Bindings, add R2 bucket ARCHIVE = gr-archive for Preview, then deploy again.':/LOGIN/.test(e)?'Sign in again to load them.':'The archive answered: '+e+'.';
 function wantOld(){ if(oldAsked||oldTimer) return; let n=0; oldTimer=setInterval(()=>{ askOld(); if(GRYear.S.arcErr&&!oldErr){ oldErr=true; if(on()) render(); } if(oldAsked||++n>60){ clearInterval(oldTimer); oldTimer=0; } },1000); }
 
+/* country of a GR when the master has none (blank or UNSPECIFIED): the country the same destination town has on other GRs, then the town list, then the destination zone. Without this Nepal, Bhutan and Bangladesh GRs would be counted as Domestic */
+const ctry=(r,seen)=>{ const k=seen.get(r.destname); if(k) return k; const f=window.grCountryFromDest, c=f?f(r.destname):'INDIA'; return c!=='INDIA'?c:/NEPAL/i.test(String(r.destzone))?'NEPAL':'INDIA'; };
 /* ---------------- data prepared once per load ---------------- */
 let D=null;
 function prep(){
@@ -13330,13 +13332,14 @@ function prep(){
   const pc=new Map();
   for(const r of rows) if(r.cngrpan&&r.cngrpan.length>=10){ let c=pc.get(r.cngr); if(!c) pc.set(r.cngr,c=new Map()); c.set(r.cngrpan,(c.get(r.cngrpan)||0)+1); }
   const pan=new Map(); pc.forEach((c,k)=>{ let b='',q=0; c.forEach((v,p)=>{ if(v>q){ q=v; b=p; } }); pan.set(k,b); });
+  const sc=new Map(), seen=new Map(); for(const r of rows) if(!blank(r.destcountry)&&!blank(r.destname)){ let q=sc.get(r.destname); if(!q) sc.set(r.destname,q={}); q[r.destcountry]=(q[r.destcountry]||0)+1; } sc.forEach((q,k)=>seen.set(k,Object.keys(q).sort((a,b)=>q[b]-q[a])[0]));
   const ids=new Map(); x.name=[]; x.nt=[]; x.tel=[]; x.none=new Set(); x.loc=new Map(); let lo=Infinity, hi=-Infinity;
   for(let i=0;i<n;i++){ const r=rows[i], t=r.grdt.getTime(), key=pan.get(r.cngr)||r.cngr; let p=ids.get(key);
     if(p===undefined){ p=ids.size; ids.set(key,p); x.name.push(r.cngr); x.nt.push(t); x.tel.push(''); if(blank(r.cngr)) x.none.add(p); }
     if(t>=x.nt[p]){ x.nt[p]=t; x.name[p]=r.cngr; const c=r.cngrtel&&String(r.cngrtel).replace(/\u200B/g,''); if(c) x.tel[p]=c; }
     const m=x.m[i]=mi(r.monthKey); if(m<lo) lo=m; if(m>hi) hi=m;
     x.pid[i]=p; x.day[i]=r.grdt.getDate();
-    const ct=r.destcountry||(/NEPAL/.test(String(r.destzone).toUpperCase())?'NEPAL':'INDIA'), f=r.loadtype==='FTL', ne=/NORTH EAST/.test(String(r.destzone).toUpperCase());
+    const ct=blank(r.destcountry)?ctry(r,seen):r.destcountry, f=r.loadtype==='FTL', ne=/NORTH EAST/.test(String(r.destzone).toUpperCase());
     x.seg[i]=SEG.indexOf(/EXPRESS/i.test(r.company)?'Express':ct==='BANGLADESH'?'Bangladesh':ct==='BHUTAN'?'Bhutan':ct==='NEPAL'?(f?'Nepal FTL':'Nepal LTL'):ne?(f?'NE FTL':'NE LTL'):(f?'Domestic FTL':'Domestic LTL'));
     const q=dm&&dm.get(normGrno(r.grno)); if(q&&q.amt){ x.d[i]=q.amt; x.b[i]=q.beforeAmt||0; }
     const l=x.loc.get(r.origin); if(!l||t>=l.t) x.loc.set(r.origin,{t,z:r.originzone,c:r.origincircle}); }
@@ -13521,6 +13524,7 @@ function render(){
   if(Y.arcBusy) h+='<div class="bv-note"><b>Loading older months…</b> The page fills in by itself.</div>';
   else if(miss||fz.length) h+=`<div class="bv-note">${!X.k?`No month before ${ml(X.c)} is loaded, so there is nothing to compare with.`:X.b==null&&X.k<BACK?`<b>Usual Avg uses only ${X.k===1?`1 month (${ml(X.BM[0])})`:X.k+' months'}, not 6.</b> Older months are not loaded, so account types and lost accounts show "–".`:'Older months are not all loaded, so account types and lost accounts may show "–".'}${Y.arcMsg?' '+esc(Y.arcMsg)+'.':Y.arcErr?' <b>'+esc(arcWhy(Y.arcErr))+'</b>':''}${window.GR_API_URL?'':' The dashboard website has the older months.'}${load}</div>`;
   if(!D.maxDisc[X.c-D.lo]) h+=`<div class="bv-note">No discount in the data for <b>${ml(X.c)}</b>, so it shows "–".</div>`;
+  const cr=F.by.get(X.c)||[], cu=cr.filter(i=>blank(D.rows[i].destcountry)).length; if(cr.length&&cu/cr.length>=.05) h+=`<div class="bv-note"><b>${P(cu/cr.length*100)} of ${ml(X.c)} GRs have no Destination Country in the data (DSR).</b> The country is taken from the destination name for them.</div>`;
   const nc=div(A.noc,A.total)*100; if(X.part||nc>=5) h+=`<div class="bv-note"><b>${ml(X.c)} GP is not final.</b> ${nc>=1?`${P(nc)} of its freight has no cost posted yet, so GP looks higher than it will be.`:'Its costs are still being posted.'}</div>`;
   h+=step(1,health(A,B))+step(2,source(A,B))+step(3,A.j&&X.k?`<div class="bv-two">${callBox()}${whyGp(A,B)}</div>`:`<div class="bv-two">${bridge(A,B)}${whyGp(A,B)}</div>`)+step(4,leak(A,B))+step(5,zones(A,B))+step(6,accounts(A))+step(7,signals(A,B))+step(8,crux(A,B));
   page.innerHTML=h;
@@ -22075,6 +22079,7 @@ const DEST_COUNTRY={
 };
 const DEST_COUNTRY_MAP=(()=>{ const m=new Map(); Object.keys(DEST_COUNTRY).forEach(c=>DEST_COUNTRY[c].forEach(n=>m.set(n,c))); return m; })();
 function thrOfKnown(code){ return COUNTRIES.some(x=>x.code===code); }
+window.grCountryFromDest=n=>countryFromDest(n);
 function countryFromDest(name){ const n=String(name||'').replace(/\s+/g,' ').trim().toUpperCase(); return DEST_COUNTRY_MAP.get(n)||'INDIA'; }
 
 /* ---------- per-GR evaluation (cached on the row per threshold set) ---------- */
