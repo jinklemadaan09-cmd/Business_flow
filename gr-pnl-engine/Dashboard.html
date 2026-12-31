@@ -13323,6 +13323,9 @@ function wantOld(){ if(oldAsked||oldTimer) return; let n=0; oldTimer=setInterval
 
 /* country of a GR when the master has none (blank or UNSPECIFIED): the country the same destination town has on other GRs, then the town list, then the destination zone. Without this Nepal, Bhutan and Bangladesh GRs would be counted as Domestic */
 const ctry=(r,seen)=>{ const k=seen.get(r.destname); if(k) return k; const f=window.grCountryFromDest, c=f?f(r.destname):'INDIA'; return c!=='INDIA'?c:/NEPAL/i.test(String(r.destzone))?'NEPAL':'INDIA'; };
+/* one spelling for a company name, used only when the PAN is missing: PVT LTD = PRIVATE LIMITED = (P) LTD, dots, spaces and M/S ignored. Only names with LTD or LLP: a registered company name is unique, while names such as SHREE ENTERPRISES belong to many different firms and are never joined without a PAN */
+const coKey=n=>{ const k=String(n||'').toUpperCase().replace(/&/g,' AND ').replace(/\bM\s*\/\s*S\b\.?/g,' ').replace(/['’`]/g,'').replace(/\(\s*I\s*\)/g,' INDIA ').replace(/\(\s*P\s*\)/g,' PVT ').replace(/\bP\.?V\.?T\.?(?=\W|L|$)/g,' PVT ').replace(/[^A-Z0-9]+/g,' ')
+  .replace(/\bPRIVATE\b|\bP(?= (LTD|LIMITED)\b)/g,'PVT').replace(/\bLIMITED\b/g,'LTD').replace(/\bCOMPANY\b/g,'CO').replace(/\bCORPORATION\b/g,'CORP').trim(); return /\b(LTD|LLP)\b/.test(k)?k.replace(/ /g,''):''; };
 /* ---------------- data prepared once per load ---------------- */
 let D=null;
 function prep(){
@@ -13332,9 +13335,11 @@ function prep(){
   const pc=new Map();
   for(const r of rows) if(r.cngrpan&&r.cngrpan.length>=10){ let c=pc.get(r.cngr); if(!c) pc.set(r.cngr,c=new Map()); c.set(r.cngrpan,(c.get(r.cngrpan)||0)+1); }
   const pan=new Map(); pc.forEach((c,k)=>{ let b='',q=0; c.forEach((v,p)=>{ if(v>q){ q=v; b=p; } }); pan.set(k,b); });
+  const cp=new Map(), idOf=new Map(); pan.forEach((b,k)=>{ const c=coKey(k); if(c) cp.set(c,cp.has(c)&&cp.get(c)!==b?'':b); });   /* '' = the same name with two PANs: not joined */
+  const idk=n=>{ let v=idOf.get(n); if(v===undefined){ v=pan.get(n); if(!v){ const c=coKey(n); v=!c?n:cp.has(c)?cp.get(c)||n:'N:'+c; } idOf.set(n,v); } return v; };
   const sc=new Map(), seen=new Map(); for(const r of rows) if(!blank(r.destcountry)&&!blank(r.destname)){ let q=sc.get(r.destname); if(!q) sc.set(r.destname,q={}); q[r.destcountry]=(q[r.destcountry]||0)+1; } sc.forEach((q,k)=>seen.set(k,Object.keys(q).sort((a,b)=>q[b]-q[a])[0]));
   const ids=new Map(); x.name=[]; x.nt=[]; x.tel=[]; x.none=new Set(); x.loc=new Map(); let lo=Infinity, hi=-Infinity;
-  for(let i=0;i<n;i++){ const r=rows[i], t=r.grdt.getTime(), key=pan.get(r.cngr)||r.cngr; let p=ids.get(key);
+  for(let i=0;i<n;i++){ const r=rows[i], t=r.grdt.getTime(), key=idk(r.cngr); let p=ids.get(key);
     if(p===undefined){ p=ids.size; ids.set(key,p); x.name.push(r.cngr); x.nt.push(t); x.tel.push(''); if(blank(r.cngr)) x.none.add(p); }
     if(t>=x.nt[p]){ x.nt[p]=t; x.name[p]=r.cngr; const c=r.cngrtel&&String(r.cngrtel).replace(/\u200B/g,''); if(c) x.tel[p]=c; }
     const m=x.m[i]=mi(r.monthKey); if(m<lo) lo=m; if(m>hi) hi=m;
